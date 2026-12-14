@@ -1,0 +1,65 @@
+league:
+  slug: conquerors-of-wraeclast
+  name: Conquerors of Wraeclast
+  poe_ninja_name: Conquerors of Wraeclast
+  poe2scout_name: Conquerors of Wraeclast
+  started_at: "2026-12-11T19:00:00Z"
+
+patch_events:
+  - event_key: cow_2026_12_11_launch
+    occurred_at: "2026-12-11T19:00:00Z"
+    patch_version: "1.0.0"
+    title: "Release 1.0 & Conquerors of Wraeclast League Launch"
+    affected_tags: ["shadow", "duelist", "forgemarks", "bloodvials", "league_start"]
+    notes: "Старт лиги 1.0, пик спроса на кинжалы, двуручные мечи и ранние эссенции."
+
+  - event_key: cow_2026_12_12_shroud_hotfix
+    occurred_at: "2026-12-12T18:00:00Z"
+    patch_version: "1.0.0b"
+    title: "Shroud Hotfix (disabled hit kills & damaging ailments)"
+    affected_tags: ["shadow", "shroud", "spirit", "nerf"]
+    notes: "Временное отключение убийства хитами и уронящих состояний у Shroud — точка замера сдвига цен на смежные уники и камни."
+
+meta_profiles:
+  - patch_version: "1.0.0b"
+    archetype: shadow_blade_of_night_assassin
+    class_name: Shadow
+    demand_weight: 1.25
+    is_active: true
+    stat_weights:
+      weapon_daggers:
+        base_attack_speed_min: 1.90
+        phys_pct: 1.0
+        flat_phys: 1.0
+        attack_speed: 0.9
+        crit_chance: 0.75
+        crit_damage: 0.75
+        plus_skill_levels: 0.85
+      jewelry_and_armor:
+        spirit: 1.0
+        movement_speed: 1.0
+        flat_damage_to_attacks: 0.85
+        evasion_es_hybrid: 0.7
+        elemental_resist: 0.6
+        life: 0.75
+      craft_flags:
+        forgemark_max_ilvl: 64
+        high_base_min_ilvl: 75
+
+craft_recipes:
+  - recipe_key: forgemark_dagger_sub64_fracture
+    name: "Crimson Iron Forgemark — Dagger Fracture (ilvl <= 64)"
+    mechanic_tag: forgemark
+    target_category: Dagger
+    ilvl_min: 45
+    ilvl_max: 64
+    expected_gold_cost: 4500
+    success_probability: 0.3333
+    inputs:
+      - item_name: "Crimson Iron Forgemark"
+        qty: 1
+    target_output_spec:
+      required_open_affix: true
+      target_mod_tiers: ["T1_phys_pct", "T1_flat_phys", "T1_attack_speed"]
+    notes: "Базовая заготовка: поиск дешёвых редких кинжалов до ilvl 64 с 1-2 сильными статами под фиксацию."
+    is_active: true
