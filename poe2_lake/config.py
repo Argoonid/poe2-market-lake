@@ -24,6 +24,7 @@ class Settings(BaseSettings):
         default="poe2-market-lake/0.1 (personal analytics)",
         alias="POE_NINJA_USER_AGENT",
     )
+    poe2_client_log: str | None = Field(default=None, alias="POE2_CLIENT_LOG")
     @field_validator("database_url")
     @classmethod
     def normalize_database_url(cls, raw_url: str) -> str:

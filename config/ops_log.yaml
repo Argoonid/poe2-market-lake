@@ -18,7 +18,7 @@ patch_events:
     patch_version: "1.0.0b"
     title: "Shroud Hotfix (disabled hit kills & damaging ailments)"
     affected_tags: ["shadow", "shroud", "spirit", "nerf"]
-    notes: "Временное отключение убийства хитами и уронящих состояний у Shroud — точка замера сдвига цен на смежные уники и камни."
+    notes: "Временное отключение убийства хитами и уронящих состояний у Shroud."
 
 meta_profiles:
   - patch_version: "1.0.0b"
@@ -27,28 +27,86 @@ meta_profiles:
     demand_weight: 1.25
     is_active: true
     stat_weights:
-      weapon_daggers:
+      preferred_weapon_classes: ["Daggers"]
+      weapon:
         base_attack_speed_min: 1.90
-        phys_pct: 1.0
-        flat_phys: 1.0
-        attack_speed: 0.9
-        crit_chance: 0.75
-        crit_damage: 0.75
-        plus_skill_levels: 0.85
-      jewelry_and_armor:
-        spirit: 1.0
-        movement_speed: 1.0
+        phys_pct: 1.00
+        flat_phys: 1.00
         flat_damage_to_attacks: 0.85
-        evasion_es_hybrid: 0.7
-        elemental_resist: 0.6
+        attack_speed: 0.95
+        crit_chance: 0.80
+        crit_damage: 0.80
+        plus_skill_levels: 1.00
+      jewelry_and_armor:
+        spirit: 1.15
+        movement_speed: 1.15
+        life: 0.85
+        evasion_es_hybrid: 0.75
+        elemental_resist: 0.70
+        chaos_resist: 0.85
+        rarity_find: 0.60
+      craft_flags:
+        forgemark_max_ilvl: 64
+        high_base_min_ilvl: 75
+
+  - patch_version: "1.0.0b"
+    archetype: duelist_master_at_arms_2h
+    class_name: Duelist
+    demand_weight: 1.30
+    is_active: true
+    stat_weights:
+      preferred_weapon_classes: ["Two Hand Swords", "Two Hand Axes", "Two Hand Maces"]
+      weapon:
+        base_attack_speed_min: 1.35
+        phys_pct: 1.10
+        flat_phys: 1.05
+        flat_damage_to_attacks: 0.65
+        attack_speed: 0.95
+        crit_chance: 0.60
+        crit_damage: 0.60
+        plus_skill_levels: 0.95
+      jewelry_and_armor:
+        spirit: 0.95
+        movement_speed: 1.10
+        life: 1.00
+        elemental_resist: 0.75
+        chaos_resist: 0.85
+        rarity_find: 0.55
+      craft_flags:
+        forgemark_max_ilvl: 64
+        high_base_min_ilvl: 75
+
+  - patch_version: "1.0.0b"
+    archetype: monk_chayula_quarterstaff
+    class_name: Monk
+    demand_weight: 1.10
+    is_active: true
+    stat_weights:
+      preferred_weapon_classes: ["Quarterstaves"]
+      weapon:
+        base_attack_speed_min: 1.55
+        phys_pct: 1.00
+        flat_phys: 0.95
+        flat_damage_to_attacks: 0.95
+        attack_speed: 1.00
+        crit_chance: 0.85
+        crit_damage: 0.85
+        plus_skill_levels: 0.90
+      jewelry_and_armor:
+        spirit: 1.10
+        movement_speed: 1.15
         life: 0.75
+        evasion_es_hybrid: 0.95
+        elemental_resist: 0.70
+        chaos_resist: 0.90
+        rarity_find: 0.55
       craft_flags:
         forgemark_max_ilvl: 64
         high_base_min_ilvl: 75
 
 craft_recipes:
   - recipe_key: forgemark_dagger_sub64_fracture
-    name: "Crimson Iron Forgemark — Dagger Fracture (ilvl <= 64)"
+    name: "Sanguine Iron — Dagger Fracture (ilvl <= 64)"
     mechanic_tag: forgemark
     target_category: Dagger
     ilvl_min: 45
@@ -56,10 +114,10 @@ craft_recipes:
     expected_gold_cost: 4500
     success_probability: 0.3333
     inputs:
-      - item_name: "Crimson Iron Forgemark"
+      - item_name: "Sanguine Iron"
         qty: 1
     target_output_spec:
       required_open_affix: true
       target_mod_tiers: ["T1_phys_pct", "T1_flat_phys", "T1_attack_speed"]
-    notes: "Базовая заготовка: поиск дешёвых редких кинжалов до ilvl 64 с 1-2 сильными статами под фиксацию."
+    notes: "Поиск дешёвых редких кинжалов до ilvl 64 с сильными статами под фиксацию."
     is_active: true

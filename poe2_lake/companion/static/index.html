@@ -1,0 +1,631 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PoE 2 Companion Terminal</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --panel: #121722;
+      --border: #1f2738;
+      --text: #dce3f0;
+      --muted: #7f8ca3;
+      --accent: #e09f3e;
+      --green: #38b000;
+      --cyan: #2ec4b6;
+      --red: #e63946;
+      --violet: #a78bfa;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 20px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-weight: 600; letter-spacing: 0.4px; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--red); display: inline-block; }
+    .dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button, select, input {
+      background: #171e2c;
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 7px 11px;
+      border-radius: 6px;
+      font-size: 13px;
+    }
+    button { cursor: pointer; }
+    button:hover { border-color: var(--accent); }
+    button.primary { background: #262015; border-color: var(--accent); color: #f6c478; }
+    button.violet { background: #221a38; border-color: var(--violet); color: #d8c8ff; }
+    .tabs { display: flex; gap: 6px; padding: 12px 20px 0; border-bottom: 1px solid var(--border); }
+    .tab { padding: 8px 16px; border-bottom: 2px solid transparent; cursor: pointer; color: var(--muted); font-weight: 500; }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    main { padding: 16px 20px; max-width: 1700px; margin: 0 auto; }
+    .hidden { display: none !important; }
+    .char-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+      background: #101622;
+      border: 1px solid var(--border);
+      border-left: 3px solid var(--violet);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin-bottom: 10px;
+    }
+    .equip-strip {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin-bottom: 14px;
+      align-items: center;
+    }
+    .equip-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: #131a29;
+      border: 1px solid #27324a;
+      border-radius: 6px;
+      padding: 4px 8px;
+      font-size: 12px;
+    }
+    .equip-chip .slot-tag { color: var(--violet); font-weight: 600; font-size: 11px; }
+    .equip-chip .unpin {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      padding: 0 2px;
+      font-size: 13px;
+      line-height: 1;
+    }
+    .equip-chip .unpin:hover { color: var(--red); }
+    .char-form {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      align-items: center;
+      background: #0f1420;
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 6px;
+      margin-bottom: 14px;
+    }
+    .layout-stash { display: grid; grid-template-columns: 1.5fr 1fr; gap: 16px; }
+    @media (max-width: 1100px) { .layout-stash { grid-template-columns: 1fr; } }
+    .card { background: var(--panel); border: 1px solid var(--border); border-radius: 8px; padding: 14px; }
+    .toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; align-items: center; }
+    .pin-row { display: flex; gap: 8px; align-items: center; margin-top: 10px; flex-wrap: wrap; }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 500; font-size: 12px; text-transform: uppercase; }
+    tbody tr { cursor: pointer; }
+    tbody tr:hover { background: #182030; }
+    tbody tr.selected { background: #1e283b; }
+    .badge { display: inline-block; padding: 2px 7px; border-radius: 4px; font-size: 11px; font-weight: 600; letter-spacing: 0.3px; }
+    .b-KEEP_HIGH, .b-MARKET_HIGH, .b-BUY_DIP { background: #16331c; color: #7ae582; }
+    .b-CRAFT_BASE, .b-MARKET_MID, .b-BREAKOUT_WITH_VOL { background: #152f38; color: #64dfdf; }
+    .b-SELF_USE { background: #271b45; color: #c4b5fd; }
+    .b-PRICECHECK { background: #362815; color: #f4a261; }
+    .b-VENDOR, .b-MARKET_LOW, .b-FAKE_PUMP { background: #2c191d; color: #f28482; }
+    .b-NEUTRAL, .b-WARMING_UP, .b-UNIQUE_ITEM, .b-LOW_LIQUIDITY { background: #1f2533; color: #9aa7bd; }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .muted { color: var(--muted); }
+    .reasons { margin: 10px 0; padding-left: 18px; line-height: 1.5; }
+    .mods-list { list-style: none; padding: 0; margin: 10px 0 0; font-family: Consolas, monospace; font-size: 12px; }
+    .mods-list li { padding: 4px 8px; border-left: 2px solid #2c3852; margin-bottom: 4px; background: #0e131d; }
+    textarea {
+      width: 100%; min-height: 110px; background: #0b0e14; color: var(--text);
+      border: 1px solid var(--border); border-radius: 6px; padding: 8px;
+      font-family: Consolas, monospace; font-size: 12px; margin-bottom: 8px;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="wsDot" class="dot"></span>
+      <span>POE 2 COMPANION TERMINAL</span>
+      <span id="syncStatus" class="muted" style="font-size: 12px; font-weight: 400;"></span>
+    </div>
+    <div class="controls">
+      <button id="btnReloadCfg">Перечитать ops_log.yaml</button>
+      <button id="btnSyncNeon" class="primary">Синхронизировать кэш Neon</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="stash">Разбор сундука (Live)</div>
+    <div class="tab" data-tab="market">Рынок (Локальный кэш)</div>
+  </div>
+
+  <main>
+    <section id="tab-stash">
+      <div class="char-bar">
+        <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
+          <span class="muted">Персонаж:</span>
+          <select id="charSelect"></select>
+          <span id="charMeta" style="font-size:13px;"></span>
+          <span id="logStatus" class="muted" style="font-size:12px;"></span>
+        </div>
+        <div class="controls">
+          <button id="btnEditChar">Настроить / + Персонаж</button>
+        </div>
+      </div>
+
+      <div id="equipStrip" class="equip-strip"></div>
+
+      <div id="charFormBox" class="char-form hidden">
+        <input id="cfName" type="text" placeholder="Имя персонажа" style="width:150px;" />
+        <input id="cfClass" type="text" placeholder="Класс (Shadow)" style="width:120px;" />
+        <select id="cfArchetype"></select>
+        <input id="cfLevel" type="number" min="1" max="100" value="30" style="width:72px;" title="Уровень" />
+        <select id="cfStage">
+          <option value="act_1">Act 1</option>
+          <option value="act_2">Act 2</option>
+          <option value="act_3">Act 3</option>
+          <option value="act_4">Act 4</option>
+          <option value="campaign_late">Campaign Late (56-64)</option>
+          <option value="endgame">Endgame (65+)</option>
+        </select>
+        <button id="btnSaveChar" class="violet">Сохранить и выбрать</button>
+      </div>
+
+      <div class="layout-stash">
+        <div class="card">
+          <div class="toolbar">
+            <select id="verdictFilter">
+              <option value="ALL">Все вердикты</option>
+              <option value="VALUABLE">Ценные + Self-Use</option>
+              <option value="SELF_USE">Только апгрейды (SELF_USE)</option>
+              <option value="CRAFT_BASE">Только крафт-базы</option>
+              <option value="VENDOR">Только мусор (Vendor)</option>
+            </select>
+            <button id="btnTogglePaste">Ручная вставка</button>
+            <button id="btnClearScans">Очистить сессию</button>
+          </div>
+
+          <div id="manualBox" class="hidden" style="margin-bottom: 12px;">
+            <textarea id="manualInput" placeholder="Вставь сюда текст предмета из PoE 2 (Ctrl+Alt+C)..."></textarea>
+            <button id="btnManualEval" class="primary">Оценить</button>
+          </div>
+
+          <table>
+            <thead>
+              <tr>
+                <th>Вердикт</th>
+                <th>Предмет</th>
+                <th>Класс / ilvl</th>
+                <th class="num">Score / Ex</th>
+                <th>Краткий итог</th>
+              </tr>
+            </thead>
+            <tbody id="scansBody"></tbody>
+          </table>
+        </div>
+
+        <div class="card" id="detailPanel">
+          <div class="muted">В PoE 2 наведи курсор на предмет и жми Ctrl+Alt+C. Прокликай надетые вещи и закрепи их в слоты — движок начнёт сравнивать дроп со слабейшим слотом.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-market" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <select id="marketGroup">
+            <option value="exchange">Currency Exchange (Валюта, Эссенции, Омены, Forgemarks)</option>
+            <option value="item">Уники и таблички (Stash Items)</option>
+          </select>
+          <select id="marketCat"><option value="ALL">Все категории</option></select>
+          <input id="marketSearch" type="text" placeholder="Поиск по названию..." style="min-width: 240px;" />
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Категория</th>
+              <th>Название</th>
+              <th class="num">Цена (Ex)</th>
+              <th class="num">Цена (Div)</th>
+              <th class="num">Объём / Лоты</th>
+              <th class="num">24h %</th>
+              <th>Сигнал</th>
+            </tr>
+          </thead>
+          <tbody id="marketBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    let scans = [];
+    let selectedScanId = null;
+    let activeChar = null;
+    let charList = [];
+    let archetypes = [];
+
+    const SLOT_LABELS = {
+      weapon_1: "Оружие I (Осн.)",
+      weapon_2: "Оружие I (Втор.)",
+      weapon_3: "Свап II (Осн.)",
+      weapon_4: "Свап II (Втор.)",
+      helmet: "Шлем",
+      body_armour: "Броня",
+      gloves: "Перчатки",
+      boots: "Ботинки",
+      amulet: "Амулет",
+      ring_1: "Кольцо 1",
+      ring_2: "Кольцо 2",
+      belt: "Пояс",
+    };
+
+    const SLOT_SHORT = {
+      weapon_1: "W1", weapon_2: "W2", weapon_3: "S1", weapon_4: "S2",
+      helmet: "Helm", body_armour: "Body", gloves: "Gloves", boots: "Boots",
+      amulet: "Amulet", ring_1: "Ring1", ring_2: "Ring2", belt: "Belt",
+    };
+
+    const WEAPON_CLASSES = new Set([
+      "daggers", "claws", "one hand swords", "two hand swords", "one hand axes",
+      "two hand axes", "one hand maces", "two hand maces", "bows", "crossbows",
+      "quarterstaves", "staves", "wands", "sceptres", "spears", "flails", "traps",
+    ]);
+    const OFFHAND_CLASSES = new Set(["shields", "bucklers", "foci", "quivers"]);
+    const ARMOUR_MAP = {
+      "helmets": ["helmet"],
+      "body armours": ["body_armour"],
+      "gloves": ["gloves"],
+      "boots": ["boots"],
+      "amulets": ["amulet"],
+      "rings": ["ring_1", "ring_2"],
+      "belts": ["belt"],
+    };
+
+    function getCompatibleSlots(itemClass) {
+      const low = String(itemClass || "").trim().toLowerCase();
+      if (WEAPON_CLASSES.has(low)) return ["weapon_1", "weapon_2", "weapon_3", "weapon_4"];
+      if (OFFHAND_CLASSES.has(low)) return ["weapon_2", "weapon_4"];
+      return ARMOUR_MAP[low] || [];
+    }
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+    const badge = (tag) => `<span class="badge b-${esc(tag)}">${esc(tag)}</span>`;
+
+    function renderEquipStrip() {
+      const eq = activeChar?.equipped || {};
+      const order = Object.keys(SLOT_LABELS);
+      const chips = order
+        .filter((slot) => eq[slot])
+        .map((slot) => {
+          const it = eq[slot];
+          const metric = it.total_dps ? `${it.total_dps} DPS` : `score ${it.build_score ?? 0}`;
+          return `
+            <span class="equip-chip" title="${esc(SLOT_LABELS[slot])} · ${esc(it.item_class)}">
+              <span class="slot-tag">${esc(SLOT_SHORT[slot])}</span>
+              <strong>${esc(it.name)}</strong>
+              <span class="muted">(${esc(metric)})</span>
+              <button class="unpin" data-slot="${esc(slot)}" title="Снять слот">×</button>
+            </span>
+          `;
+        });
+
+      $("equipStrip").innerHTML = chips.length
+        ? `<span class="muted" style="font-size:12px;">Надето:</span> ${chips.join("")}`
+        : `<span class="muted" style="font-size:12px;">Слоты экипировки пусты — прокликай надетые вещи в игре (Ctrl+Alt+C) и закрепи их справа.</span>`;
+
+      document.querySelectorAll("#equipStrip .unpin").forEach((btn) => {
+        btn.onclick = async () => {
+          if (!activeChar) return;
+          await fetch(`/api/characters/${activeChar.char_id}/equip/${btn.dataset.slot}`, { method: "DELETE" });
+          await loadCharacters();
+        };
+      });
+    }
+
+    function renderCharacterBar(logPath) {
+      $("charSelect").innerHTML = charList.map((c) =>
+        `<option value="${c.char_id}" ${activeChar && c.char_id === activeChar.char_id ? "selected" : ""}>${esc(c.name)} (${esc(c.class_name)} · lvl ${c.level})</option>`
+      ).join("");
+
+      $("cfArchetype").innerHTML = archetypes.map((a) =>
+        `<option value="${esc(a.archetype)}">${esc(a.archetype)} (${esc(a.class_name)})</option>`
+      ).join("");
+
+      if (activeChar) {
+        const zoneTxt = activeChar.last_zone ? ` · Зона: ${esc(activeChar.last_zone)}` : "";
+        $("charMeta").innerHTML = `Билд: <strong>${esc(activeChar.archetype)}</strong> · Стадия: <strong>${esc(activeChar.campaign_stage)}</strong>${zoneTxt}`;
+
+        $("cfName").value = activeChar.name;
+        $("cfClass").value = activeChar.class_name;
+        $("cfArchetype").value = activeChar.archetype;
+        $("cfLevel").value = activeChar.level;
+        $("cfStage").value = activeChar.campaign_stage;
+      }
+
+      if (logPath !== undefined) {
+        $("logStatus").textContent = logPath ? "Client.txt: LIVE" : "Client.txt: ручной режим";
+      }
+      renderEquipStrip();
+    }
+
+    async function loadCharacters() {
+      const res = await fetch("/api/characters");
+      const data = await res.json();
+      activeChar = data.active;
+      charList = data.characters || [];
+      archetypes = data.archetypes || [];
+      renderCharacterBar(data.client_log_path);
+      if (selectedScanId) {
+        const cur = scans.find((x) => x.scan_id === selectedScanId);
+        if (cur) renderDetail(cur);
+      }
+    }
+
+    function renderScans() {
+      const filt = $("verdictFilter").value;
+      const filtered = scans.filter((s) => {
+        if (filt === "ALL") return true;
+        if (filt === "VALUABLE") return ["KEEP_HIGH", "CRAFT_BASE", "SELF_USE", "MARKET_HIGH", "MARKET_MID", "PRICECHECK"].includes(s.verdict);
+        return s.verdict === filt;
+      });
+
+      $("scansBody").innerHTML = filtered.map((s) => {
+        const valCol = s.est_price_ex != null ? `${s.est_price_ex.toFixed(1)} Ex` : `${s.score}`;
+        const cls = s.scan_id === selectedScanId ? "selected" : "";
+        const cntBadge = (s.scan_count || 1) > 1 ? ` <span class="muted" style="font-size:11px">×${s.scan_count}</span>` : "";
+        return `
+          <tr class="${cls}" data-id="${s.scan_id}">
+            <td>${badge(s.verdict)}</td>
+            <td><strong>${esc(s.name)}</strong>${cntBadge}<div class="muted" style="font-size:11px">${esc(s.base_type || s.rarity)}</div></td>
+            <td>${esc(s.item_class)} <span class="muted">${s.item_level ? "ilvl " + s.item_level : ""}</span></td>
+            <td class="num"><strong>${esc(valCol)}</strong></td>
+            <td class="muted">${esc(s.summary)}</td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="5" class="muted">Пока нет прокликаных предметов.</td></tr>`;
+
+      document.querySelectorAll("#scansBody tr[data-id]").forEach((tr) => {
+        tr.onclick = () => {
+          selectedScanId = Number(tr.dataset.id);
+          renderScans();
+          renderDetail(scans.find((x) => x.scan_id === selectedScanId));
+        };
+      });
+    }
+
+    function renderDetail(item) {
+      if (!item) return;
+      const p = item.parsed || {};
+      const stats = [];
+      if (p.total_dps) stats.push(`Total DPS: ${p.total_dps} (pDPS ${p.phys_dps || 0})`);
+      if (p.attacks_per_second) stats.push(`APS: ${p.attacks_per_second}`);
+      if (p.spirit) stats.push(`Spirit: ${p.spirit}`);
+      if (p.evasion || p.energy_shield || p.armour) stats.push(`AR/EV/ES: ${p.armour || 0}/${p.evasion || 0}/${p.energy_shield || 0}`);
+      if (item.craft_flag) stats.push(`Craft: ${item.craft_flag}`);
+
+      const compatSlots = getCompatibleSlots(item.item_class);
+      let pinHtml = "";
+      if (compatSlots.length && activeChar) {
+        const eq = activeChar.equipped || {};
+        const preferred = compatSlots.find((s) => !eq[s]) || compatSlots[0];
+        const opts = compatSlots.map((s) => {
+          const occupied = eq[s] ? ` (сейчас: ${eq[s].name})` : " (свободен)";
+          return `<option value="${s}" ${s === preferred ? "selected" : ""}>${esc(SLOT_LABELS[s] + occupied)}</option>`;
+        }).join("");
+        pinHtml = `
+          <div class="pin-row">
+            <select id="pinSlotSelect">${opts}</select>
+            <button id="btnPinSlot" class="violet">Надеть в слот</button>
+          </div>
+        `;
+      }
+
+      const modsHtml = (p.mods || []).map((m) => {
+        const prefix = [m.slot !== "unknown" ? m.slot.toUpperCase() : m.kind.toUpperCase(), m.tier ? "T" + m.tier : ""].filter(Boolean).join(" ");
+        return `<li><span class="muted">[${esc(prefix)}]</span> ${esc(m.text)}</li>`;
+      }).join("");
+
+      $("detailPanel").innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
+          <h3 style="margin:0;">${esc(item.name)}</h3>
+          ${badge(item.verdict)}
+        </div>
+        <div class="muted" style="margin-top:4px;">
+          ${esc(item.rarity)} · ${esc(item.item_class)} ${item.item_level ? "· ilvl " + item.item_level : ""} · Score: ${item.score}
+        </div>
+        ${stats.length ? `<div style="margin-top:8px; color:#64dfdf; font-size:12px;">${esc(stats.join(" | "))}</div>` : ""}
+        ${pinHtml}
+        <ul class="reasons">${(item.reasons || []).map((r) => `<li>${esc(r)}</li>`).join("")}</ul>
+        <div class="muted" style="font-size:12px; margin-top:10px;">Распознанные моды (${(p.mods || []).length}):</div>
+        <ul class="mods-list">${modsHtml || '<li class="muted">Модов нет</li>'}</ul>
+      `;
+
+      const btn = $("btnPinSlot");
+      if (btn) {
+        btn.onclick = async () => {
+          const slot = $("pinSlotSelect").value;
+          const res = await fetch(`/api/characters/${activeChar.char_id}/equip-from-scan/${item.scan_id}`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ slot }),
+          });
+          if (res.ok) {
+            await loadCharacters();
+          } else {
+            const err = await res.json();
+            alert(err.detail || "Не удалось закрепить предмет");
+          }
+        };
+      }
+    }
+
+    async function loadScans() {
+      const res = await fetch("/api/scans");
+      const data = await res.json();
+      scans = data.items || [];
+      if (scans.length && !selectedScanId) {
+        selectedScanId = scans[0].scan_id;
+        renderDetail(scans[0]);
+      }
+      renderScans();
+    }
+
+    async function loadMarket() {
+      const group = $("marketGroup").value;
+      const cat = $("marketCat").value;
+      const q = $("marketSearch").value;
+      const params = new URLSearchParams({ group, limit: "150" });
+      if (cat && cat !== "ALL") params.set("category", cat);
+      if (q.trim()) params.set("search", q.trim());
+
+      const res = await fetch(`/api/market?${params}`);
+      const data = await res.json();
+      const meta = data.meta;
+
+      $("syncStatus").textContent = meta.synced_at
+        ? `Кэш: ${meta.exchange_cnt} exchange + ${meta.item_cnt} items (sync ${meta.synced_at.slice(11, 16)} UTC)`
+        : "Кэш пуст";
+
+      const validCats = (meta.categories || []).filter((c) => c.item_group === group);
+      const prevCat = $("marketCat").value;
+      $("marketCat").innerHTML = `<option value="ALL">Все категории</option>` + validCats.map((c) =>
+        `<option value="${esc(c.category)}">${esc(c.category)} (${c.cnt})</option>`
+      ).join("");
+      if ([...$("marketCat").options].some((o) => o.value === prevCat)) $("marketCat").value = prevCat;
+
+      $("marketBody").innerHTML = (data.items || []).map((r) => {
+        const liq = group === "exchange" ? (r.vol_div != null ? `${r.vol_div.toFixed(1)} Div` : "-") : (r.listing_count ?? "-");
+        const chg = r.chg_24h_pct != null ? `${r.chg_24h_pct > 0 ? "+" : ""}${r.chg_24h_pct.toFixed(1)}%` : "-";
+        return `
+          <tr>
+            <td class="muted">${esc(r.category)}</td>
+            <td><strong>${esc(r.name)}</strong> ${r.corrupted ? '<span class="muted">(corrupted)</span>' : ""}</td>
+            <td class="num">${r.price_ex != null ? r.price_ex.toFixed(2) : "-"}</td>
+            <td class="num muted">${r.price_div != null ? r.price_div.toFixed(4) : "-"}</td>
+            <td class="num">${esc(liq)}</td>
+            <td class="num">${esc(chg)}</td>
+            <td>${badge(r.signal_tag || "NEUTRAL")}</td>
+          </tr>
+        `;
+      }).join("") || `<tr><td colspan="7" class="muted">Нет данных.</td></tr>`;
+    }
+
+    function connectWs() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      const ws = new WebSocket(`${proto}://${location.host}/ws`);
+      ws.onopen = () => $("wsDot").classList.add("live");
+      ws.onclose = () => { $("wsDot").classList.remove("live"); setTimeout(connectWs, 2000); };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        if (msg.type === "scan") {
+          scans = scans.filter((x) => x.scan_id !== msg.payload.scan_id && x.content_hash !== msg.payload.content_hash);
+          scans.unshift(msg.payload);
+          selectedScanId = msg.payload.scan_id;
+          renderScans();
+          renderDetail(msg.payload);
+        } else if (msg.type === "clear") {
+          scans = []; selectedScanId = null; renderScans();
+          $("detailPanel").innerHTML = '<div class="muted">Сессия очищена.</div>';
+        } else if (msg.type === "market_synced") {
+          loadMarket();
+        } else if (msg.type === "character_updated") {
+          loadCharacters();
+        }
+      };
+    }
+
+    document.querySelectorAll(".tab").forEach((el) => {
+      el.onclick = () => {
+        document.querySelectorAll(".tab").forEach((t) => t.classList.remove("active"));
+        el.classList.add("active");
+        const target = el.dataset.tab;
+        $("tab-stash").classList.toggle("hidden", target !== "stash");
+        $("tab-market").classList.toggle("hidden", target !== "market");
+        if (target === "market") loadMarket();
+      };
+    });
+
+    $("charSelect").onchange = async () => {
+      await fetch(`/api/characters/${$("charSelect").value}/activate`, { method: "POST" });
+      await loadCharacters();
+    };
+    $("btnEditChar").onclick = () => $("charFormBox").classList.toggle("hidden");
+    $("btnSaveChar").onclick = async () => {
+      const res = await fetch("/api/characters", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          name: $("cfName").value,
+          class_name: $("cfClass").value,
+          archetype: $("cfArchetype").value,
+          level: Number($("cfLevel").value),
+          campaign_stage: $("cfStage").value,
+          activate: true,
+        }),
+      });
+      if (res.ok) {
+        $("charFormBox").classList.add("hidden");
+        await loadCharacters();
+      }
+    };
+
+    $("verdictFilter").onchange = renderScans;
+    $("marketGroup").onchange = () => { $("marketCat").value = "ALL"; loadMarket(); };
+    $("marketCat").onchange = loadMarket;
+    $("marketSearch").oninput = loadMarket;
+    $("btnTogglePaste").onclick = () => $("manualBox").classList.toggle("hidden");
+    $("btnManualEval").onclick = async () => {
+      const res = await fetch("/api/scans/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ raw_text: $("manualInput").value }),
+      });
+      if (res.ok) $("manualInput").value = "";
+      else alert((await res.json()).detail || "Ошибка парсинга");
+    };
+    $("btnClearScans").onclick = async () => { await fetch("/api/scans", { method: "DELETE" }); };
+    $("btnReloadCfg").onclick = async () => {
+      const res = await fetch("/api/reload-config", { method: "POST" });
+      const info = await res.json();
+      await loadCharacters();
+      alert(`ops_log.yaml перечитан. Профилей: ${info.profiles_loaded}, весов: ${info.loaded_weights}`);
+    };
+    $("btnSyncNeon").onclick = async () => {
+      $("btnSyncNeon").disabled = true;
+      $("btnSyncNeon").textContent = "Синхронизация...";
+      try {
+        const res = await fetch("/api/sync-neon", { method: "POST" });
+        if (!res.ok) throw new Error((await res.json()).detail || "Sync failed");
+        await loadMarket();
+      } catch (e) {
+        alert(e.message);
+      } finally {
+        $("btnSyncNeon").disabled = false;
+        $("btnSyncNeon").textContent = "Синхронизировать кэш Neon";
+      }
+    };
+
+    loadCharacters().then(() => loadScans());
+    loadMarket();
+    connectWs();
+  </script>
+</body>
+</html>
