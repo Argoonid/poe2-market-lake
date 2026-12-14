@@ -1,0 +1,64 @@
+name: Archive Cold Ticks to Parquet
+
+on:
+  schedule:
+    - cron: "20 4 * * 0"
+  workflow_dispatch:
+    inputs:
+      retention_days:
+        description: "Days to keep in hot Neon PostgreSQL"
+        required: false
+        default: "14"
+        type: string
+      prune:
+        description: "Delete archived rows from Neon after verification"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: write
+
+concurrency:
+  group: poe2-parquet-archive
+  cancel-in-progress: false
+
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements.txt
+
+      - name: Export & verify Parquet partitions
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          DAYS="${{ inputs.retention_days || '14' }}"
+          if [ "${{ inputs.prune }}" = "false" ]; then
+            python -m scripts.archive_to_parquet --retention-days "$DAYS"
+          else
+            python -m scripts.archive_to_parquet --retention-days "$DAYS" --prune
+          fi
+
+      - name: Commit updated Parquet archives
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add archives/
+          if git diff --staged --quiet; then
+            echo "No new Parquet archives to commit."
+          else
+            git commit -m "data: archive cold market ticks to zstd parquet"
+            git push
+          fi
