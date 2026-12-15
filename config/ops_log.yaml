@@ -105,19 +105,51 @@ meta_profiles:
         high_base_min_ilvl: 75
 
 craft_recipes:
-  - recipe_key: forgemark_dagger_sub64_fracture
-    name: "Sanguine Iron — Dagger Fracture (ilvl <= 64)"
-    mechanic_tag: forgemark
+  - recipe_key: forgemark_dagger_sub64_basic
+    name: "Crimson Iron (Basic) — Dagger Multi-Fracture (ilvl <= 64)"
+    mechanic_tag: forgemark_basic
     target_category: Dagger
-    ilvl_min: 45
+    ilvl_min: 40
     ilvl_max: 64
-    expected_gold_cost: 4500
+    expected_gold_cost: 1200
     success_probability: 0.3333
+    inputs:
+      - item_name: "Crimson Iron"
+        qty: 2
+    target_output_spec:
+      target_mod_tiers: ["T2_phys_pct", "T2_flat_phys", "T2_attack_speed"]
+    notes: "Бюджетная мульти-маркировка 2 мусорных модов на ilvl <= 64 через станок Варрика."
+    is_active: true
+
+  - recipe_key: forgemark_dagger_endgame_greater
+    name: "Sanguine Iron (Greater) — Endgame Dagger Fracture (ilvl 65+)"
+    mechanic_tag: forgemark_greater
+    target_category: Dagger
+    ilvl_min: 65
+    ilvl_max: 84
+    expected_gold_cost: 3500
+    success_probability: 0.28
     inputs:
       - item_name: "Sanguine Iron"
         qty: 1
     target_output_spec:
-      required_open_affix: true
       target_mod_tiers: ["T1_phys_pct", "T1_flat_phys", "T1_attack_speed"]
-    notes: "Поиск дешёвых редких кинжалов до ilvl 64 с сильными статами под фиксацию."
+    notes: "Эндгейм-фиксация (мин. уровень мода 35+) без потолка ilvl 64."
     is_active: true
+
+build_guides:
+  shadow_blade_of_night_assassin:
+    primary:
+      source: mobalytics
+      author: m1py
+      title: "Shadow Assassin Daggers Leveling (Dual Daggers / Blade of Night)"
+      url: "https://mobalytics.gg/poe-2/builds/m1py-shadow-daggers-levelling"
+    alternatives:
+      - source: mobalytics
+        author: Scorpius
+        title: "Ultimate Daggers Shade Assassin"
+        url: "https://mobalytics.gg/poe-2/builds/scorpius-shadow-league-starter"
+      - source: pobbin
+        author: Pohx
+        title: "1.0 Phys Dagger Assassin"
+        url: "https://pobb.in/E5vTT2Fpdvuq"

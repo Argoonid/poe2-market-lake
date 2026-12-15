@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>PoE 2 Companion Terminal</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span id="wsDot" class="dot"></span>
+      <span>POE 2 COMPANION</span>
+      <span id="syncStatus" class="muted" style="font-size:12px; font-weight:400;"></span>
+    </div>
+    <div class="controls">
+      <label class="muted" style="font-size:12px;">Бюджет (Ex):</label>
+      <input id="budgetInput" type="number" min="1" max="100000" value="30" style="width:74px;" />
+      <button id="btnReloadCfg">Перечитать YAML</button>
+      <button id="btnSyncNeon" class="primary">Синхронизировать Neon</button>
+    </div>
+  </header>
+
+  <div class="tabs">
+    <div class="tab active" data-tab="stash">Экипировка и Сундук</div>
+    <div class="tab" data-tab="craft">Craft Lab</div>
+    <div class="tab" data-tab="market">Рынок (Кэш)</div>
+  </div>
+
+  <main>
+    <section id="tab-stash">
+      <div class="char-bar">
+        <div class="controls">
+          <span class="muted">Герой:</span>
+          <select id="charSelect"></select>
+          <span id="charMeta"></span>
+          <span id="logStatus" class="muted" style="font-size:11.5px;"></span>
+        </div>
+        <button id="btnEditChar">Настроить / + Герой</button>
+      </div>
+
+      <div id="charFormBox" class="char-form hidden">
+        <input id="cfName" type="text" placeholder="Имя персонажа" style="width:150px;" />
+        <input id="cfClass" type="text" placeholder="Класс (Shadow)" style="width:120px;" />
+        <select id="cfArchetype"></select>
+        <input id="cfLevel" type="number" min="1" max="100" value="30" style="width:70px;" />
+        <select id="cfStage">
+          <option value="act_1">Act 1</option>
+          <option value="act_2">Act 2</option>
+          <option value="act_3">Act 3</option>
+          <option value="act_4">Act 4</option>
+          <option value="campaign_late">Campaign Late (56-64)</option>
+          <option value="endgame">Endgame (65+)</option>
+        </select>
+        <button id="btnSaveChar" class="violet">Сохранить</button>
+      </div>
+
+      <div id="healthBar" class="health-bar"></div>
+
+      <div class="layout-m1">
+        <div class="card">
+          <div class="card-title">
+            <span>Кукла</span>
+            <div class="controls" style="gap:4px;">
+              <button id="btnSet1" class="seg-active" style="padding:3px 9px;">Set I</button>
+              <button id="btnSet2" style="padding:3px 9px;">Set II</button>
+            </div>
+          </div>
+          <div id="dollContainer"></div>
+          <div class="muted" style="font-size:10.5px; margin-top:8px;">
+            Точка = сокет · <span style="color:#f4a261;">OLD</span> ≥14 ур. · Бирюза = слот сравнения
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="toolbar">
+            <select id="verdictFilter">
+              <option value="ALL">Все вердикты</option>
+              <option value="VALUABLE">Ценные + Flip + Self-Use</option>
+              <option value="QUICK_FLIP">QUICK_FLIP</option>
+              <option value="CRAFT_BASE">CRAFT_BASE</option>
+              <option value="SELF_USE">SELF_USE</option>
+              <option value="REFORGE_3TO1">3-к-1 (ilvl 75+)</option>
+              <option value="SALVAGE">SALVAGE</option>
+              <option value="TRASH">Разбор / Мусор</option>
+            </select>
+            <button id="btnTogglePaste">Вставка</button>
+            <button id="btnClearScans">Очистить</button>
+          </div>
+
+          <div id="manualBox" class="hidden" style="margin-bottom:10px;">
+            <textarea id="manualInput" placeholder="Вставь текст предмета из PoE 2 (Ctrl+Alt+C)..."></textarea>
+            <button id="btnManualEval" class="primary">Оценить</button>
+          </div>
+
+          <table>
+            <thead>
+              <tr><th>Вердикт</th><th>Предмет</th><th class="num">Score/Ex</th><th>Итог</th></tr>
+            </thead>
+            <tbody id="scansBody"></tbody>
+          </table>
+        </div>
+
+        <div class="card" id="detailPanel">
+          <div class="muted">Жми Ctrl+Alt+C на предмете в игре — здесь появится Stat-Diff и краткий крафт-план.</div>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-craft" class="hidden">
+      <div id="stepCandidateBanner" class="proj-banner hidden"></div>
+
+      <div class="subtabs">
+        <button class="subtab active" data-subtab="workspace">Мастерская (Проект)</button>
+        <button class="subtab" data-subtab="pricer">Прайсер и Рецепты 1.0</button>
+        <button class="subtab" data-subtab="journal">Журнал крафтов</button>
+        <span id="craftCatalogBadge" class="muted" style="margin-left:auto; font-size:11.5px;"></span>
+      </div>
+
+      <div id="craft-sub-workspace">
+        <div class="toolbar">
+          <select id="projectSelect" style="min-width:300px;"></select>
+          <button id="btnDeleteProject">Удалить проект</button>
+        </div>
+        <div id="projectWorkspace">
+          <div class="muted">Выбери предмет на вкладке «Экипировка и Сундук» и нажми «+ В Craft Lab».</div>
+        </div>
+      </div>
+
+      <div id="craft-sub-pricer" class="hidden">
+        <div class="pricer-grid">
+          <div class="card">
+            <div class="card-title">
+              <span>Курсы крафт-материалов (SQLite кэш)</span>
+              <input id="craftMatSearch" type="text" placeholder="Фильтр..." style="width:180px;" />
+            </div>
+            <div style="max-height:560px; overflow-y:auto;">
+              <table>
+                <thead>
+                  <tr><th>Материал</th><th>Тип</th><th class="num">Цена (Ex)</th><th class="num">Объём</th><th>Статус</th></tr>
+                </thead>
+                <tbody id="craftMaterialsBody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-title"><span>Рецепты арбитража (ops_log.yaml)</span></div>
+            <table>
+              <thead>
+                <tr><th>Рецепт</th><th>ilvl</th><th class="num">Шаг</th><th class="num">Шанс</th><th class="num">Break-Even</th></tr>
+              </thead>
+              <tbody id="craftRecipesBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+      <div id="craft-sub-journal" class="hidden">
+        <div class="card">
+          <div class="card-title">
+            <span>Журнал завершённых крафтов (План vs Факт)</span>
+            <a href="/api/crafting/projects/export" style="font-size:12px;">Скачать CSV (для Pandas)</a>
+          </div>
+          <div id="journalSummary" class="kpi-strip"></div>
+          <table>
+            <thead>
+              <tr><th>Предмет</th><th>Статус</th><th class="num">Шагов</th><th class="num">Sunk (Ex)</th><th class="num">Итог (Ex)</th><th class="num">PnL</th></tr>
+            </thead>
+            <tbody id="craftJournalBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="tab-market" class="hidden">
+      <div class="card">
+        <div class="toolbar">
+          <select id="marketGroup">
+            <option value="exchange">Currency Exchange</option>
+            <option value="item">Уники и таблички</option>
+          </select>
+          <select id="marketCat"><option value="ALL">Все категории</option></select>
+          <input id="marketSearch" type="text" placeholder="Поиск по названию..." style="min-width:240px;" />
+        </div>
+        <table>
+          <thead>
+            <tr>
+              <th>Категория</th><th>Название</th><th class="num">Цена (Ex)</th>
+              <th class="num">Цена (Div)</th><th class="num">Объём / Лоты</th><th class="num">24h %</th><th>Сигнал</th>
+            </tr>
+          </thead>
+          <tbody id="marketBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/icons.js"></script>
+  <script src="/static/doll.js"></script>
+  <script src="/static/craft_lab.js"></script>
+  <script src="/static/app.js"></script>
+</body>
+</html>

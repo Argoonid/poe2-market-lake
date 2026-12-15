@@ -30,12 +30,12 @@ jobs:
           cache: "pip"
 
       - name: Install dependencies
-        run: python -m pip install -r requirements.txt
+        run: python -m pip install -r requirements-lake.txt
 
       - name: Sync operational config (idempotent)
         env:
           DATABASE_URL: ${{ secrets.DATABASE_URL }}
-        run: python -m scripts.init_db
+        run: python -m market_lake.jobs.init_db
 
       - name: Run poe.ninja collector
         env:
@@ -44,7 +44,7 @@ jobs:
           POE_NINJA_USER_AGENT: ${{ vars.POE_NINJA_USER_AGENT || 'poe2-market-lake/0.1 (github-actions)' }}
         run: |
           if [ "${{ inputs.force }}" = "true" ]; then
-            python -m scripts.collect_poe_ninja --force
+            python -m market_lake.jobs.collect_poe_ninja --force
           else
-            python -m scripts.collect_poe_ninja
+            python -m market_lake.jobs.collect_poe_ninja
           fi
