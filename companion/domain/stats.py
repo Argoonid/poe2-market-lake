@@ -5,14 +5,14 @@ from typing import Any
 
 from companion.ingest.item_parser import ParsedItem
 
-RE_ROLL_RANGE = re.compile(r"\(\s*[+-]?\d+(?:\.\d+)?\s*-\s*[+-]?\d+(?:\.\d+)?\s*\)")
+RE_ROLL_RANGE = re.compile(r"\(\s*[+-]?\d+(?:\.\d+)?\s*[-–]\s*[+-]?\d+(?:\.\d+)?\s*\)")
 
-RE_SINGLE_RES = re.compile(r"\+?(\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+Resistance", re.I)
+RE_SINGLE_RES = re.compile(r"(?:^|:\s*)([+-]?\d+)%\s+to\s+(Fire|Cold|Lightning|Chaos)\s+Resistance", re.I)
 RE_DUAL_RES = re.compile(
-    r"\+?(\d+)%\s+to\s+(Fire|Cold|Lightning)\s+and\s+(Fire|Cold|Lightning)\s+Resistances?",
+    r"(?:^|:\s*)([+-]?\d+)%\s+to\s+(Fire|Cold|Lightning)\s+and\s+(Fire|Cold|Lightning)\s+Resistances?",
     re.I,
 )
-RE_ALL_ELE_RES = re.compile(r"\+?(\d+)%\s+to\s+all\s+Elemental\s+Resistances?", re.I)
+RE_ALL_ELE_RES = re.compile(r"(?:^|:\s*)([+-]?\d+)%\s+to\s+all\s+Elemental\s+Resistances?", re.I)
 RE_LIFE = re.compile(r"\+?(\d+)\s+to\s+maximum\s+Life", re.I)
 RE_SPIRIT_MOD = re.compile(r"\+?(\d+)\s+to\s+Spirit", re.I)
 RE_MS = re.compile(r"(\d+)%\s+increased\s+Movement\s+Speed", re.I)
@@ -22,13 +22,16 @@ ACT_RES_PENALTY: dict[str, int] = {
     "act_2": -10,
     "act_3": -20,
     "act_4": -30,
-    "campaign_late": -40,
+    "act_5": -40,
+    "act_6": -50,
+    "campaign_late": -50,
     "endgame": -60,
 }
 
 ELE_RES_CAP = 75
 SET1_SLOTS = {"weapon_1", "weapon_2"}
 SET2_SLOTS = {"weapon_3", "weapon_4"}
+RES_KEYS = ("fire_res", "cold_res", "lightning_res", "chaos_res")
 
 
 def extract_item_stats(item: ParsedItem) -> dict[str, float | int]:
@@ -42,7 +45,7 @@ def extract_item_stats(item: ParsedItem) -> dict[str, float | int]:
     ms = 0
 
     for mod in item.mods:
-        clean = RE_ROLL_RANGE.sub("", mod.text)
+        clean = RE_ROLL_RANGE.sub("", mod.text).strip()
         if m := RE_ALL_ELE_RES.search(clean):
             val = int(m.group(1))
             fire_res += val
@@ -91,15 +94,21 @@ def extract_item_stats(item: ParsedItem) -> dict[str, float | int]:
     }
 
 
+def _normalize_res_offsets(raw_offsets: dict[str, Any] | None) -> dict[str, int]:
+    src = raw_offsets or {}
+    return {k: int(src.get(k) or 0) for k in RES_KEYS}
+
+
 def compute_build_health(
     character: dict[str, Any],
     weapon_set: int = 1,
 ) -> dict[str, Any]:
-    """Агрегирует резисты, Spirit, Life, MS и открытые сокеты по кукле персонажа."""
+    """Агрегирует резисты (шмот + штраф акта + калибровка квестов/дерева), Spirit, Life, MS и сокеты."""
     equipped: dict[str, Any] = character.get("equipped") or {}
     stage = str(character.get("campaign_stage") or "act_3")
     char_level = int(character.get("level") or 30)
     penalty = ACT_RES_PENALTY.get(stage, -20)
+    offsets = _normalize_res_offsets(character.get("res_offsets"))
     inactive_weapon_slots = SET2_SLOTS if weapon_set == 1 else SET1_SLOTS
 
     totals = {
@@ -148,12 +157,14 @@ def compute_build_health(
         "pinned_count": pinned_count,
         "empty_sockets": empty_sockets,
         "stale_slots": stale_slots,
+        "res_offsets": offsets,
+        "calibrated": any(v != 0 for v in offsets.values()),
         "raw": totals,
         "net": {
-            "fire_res": totals["fire_res"] + penalty,
-            "cold_res": totals["cold_res"] + penalty,
-            "lightning_res": totals["lightning_res"] + penalty,
-            "chaos_res": totals["chaos_res"],
+            "fire_res": totals["fire_res"] + penalty + offsets["fire_res"],
+            "cold_res": totals["cold_res"] + penalty + offsets["cold_res"],
+            "lightning_res": totals["lightning_res"] + penalty + offsets["lightning_res"],
+            "chaos_res": totals["chaos_res"] + offsets["chaos_res"],
             "life": totals["life"],
             "spirit": totals["spirit"],
             "movement_speed": totals["movement_speed"],
@@ -161,6 +172,31 @@ def compute_build_health(
             "evasion": totals["evasion"],
             "energy_shield": totals["energy_shield"],
         },
+    }
+
+
+def compute_calibration_offsets(
+    character: dict[str, Any],
+    in_game_fire: int,
+    in_game_cold: int,
+    in_game_lightning: int,
+    in_game_chaos: int = 0,
+    weapon_set: int = 1,
+) -> dict[str, int]:
+    """
+    Вычисляет скрытую базу персонажа (квесты актов + пассивное дерево) из цифр окна (C):
+      offset = in_game_uncapped - (gear_raw + act_penalty)
+    При дальнейшей смене шмоток или акта дельта считается точно без ручных перебивок.
+    """
+    base_char = {**character, "res_offsets": {}}
+    uncalibrated = compute_build_health(base_char, weapon_set=weapon_set)
+    raw = uncalibrated["raw"]
+    penalty = int(uncalibrated["res_penalty"])
+    return {
+        "fire_res": int(in_game_fire) - (int(raw["fire_res"]) + penalty),
+        "cold_res": int(in_game_cold) - (int(raw["cold_res"]) + penalty),
+        "lightning_res": int(in_game_lightning) - (int(raw["lightning_res"]) + penalty),
+        "chaos_res": int(in_game_chaos) - int(raw["chaos_res"]),
     }
 
 

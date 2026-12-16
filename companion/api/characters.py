@@ -8,7 +8,11 @@ from pydantic import BaseModel, Field
 from companion.api.deps import get_container
 from companion.container import CompanionContainer
 from companion.domain.scorer import suggest_equip_slot
-from companion.domain.stats import compute_build_health, extract_item_stats
+from companion.domain.stats import (
+    compute_build_health,
+    compute_calibration_offsets,
+    extract_item_stats,
+)
 from companion.ingest.item_parser import ParsedItem
 from companion.storage.characters import VALID_EQUIP_SLOTS
 
@@ -26,6 +30,14 @@ class CharacterUpsertPayload(BaseModel):
 
 class EquipSlotPayload(BaseModel):
     slot: str | None = None
+
+
+class CalibrateResPayload(BaseModel):
+    fire_res: int = Field(..., ge=-200, le=500)
+    cold_res: int = Field(..., ge=-200, le=500)
+    lightning_res: int = Field(..., ge=-200, le=500)
+    chaos_res: int = Field(default=0, ge=-200, le=500)
+    weapon_set: int = Field(default=1, ge=1, le=2)
 
 
 @router.get("")
@@ -70,6 +82,49 @@ async def activate_character(
         raise HTTPException(status_code=404, detail="Персонаж не найден.")
     await c.hub.broadcast({"type": "character_updated", "payload": updated})
     return updated
+
+
+@router.post("/{char_id}/calibrate-res")
+async def calibrate_character_res(
+    char_id: int,
+    payload: CalibrateResPayload,
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    char = c.char_store.get_character(char_id)
+    if char is None:
+        raise HTTPException(status_code=404, detail="Персонаж не найден.")
+    offsets = compute_calibration_offsets(
+        char,
+        in_game_fire=payload.fire_res,
+        in_game_cold=payload.cold_res,
+        in_game_lightning=payload.lightning_res,
+        in_game_chaos=payload.chaos_res,
+        weapon_set=payload.weapon_set,
+    )
+    updated = c.char_store.update_res_offsets(char_id, offsets)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Персонаж не найден.")
+    await c.hub.broadcast({"type": "character_updated", "payload": updated})
+    return {
+        "character": updated,
+        "build_health": compute_build_health(updated, weapon_set=payload.weapon_set),
+    }
+
+
+@router.delete("/{char_id}/calibrate-res")
+async def reset_character_res_calibration(
+    char_id: int,
+    weapon_set: int = Query(default=1, ge=1, le=2),
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    updated = c.char_store.update_res_offsets(char_id, {})
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Персонаж не найден.")
+    await c.hub.broadcast({"type": "character_updated", "payload": updated})
+    return {
+        "character": updated,
+        "build_health": compute_build_health(updated, weapon_set=weapon_set),
+    }
 
 
 @router.post("/{char_id}/equip-from-scan/{scan_id}")

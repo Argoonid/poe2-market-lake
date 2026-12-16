@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS characters (
     campaign_stage TEXT NOT NULL DEFAULT 'act_3',
     last_zone TEXT,
     equipped_json TEXT NOT NULL DEFAULT '{}',
+    res_offsets_json TEXT NOT NULL DEFAULT '{}',
     is_active INTEGER NOT NULL DEFAULT 0,
     updated_at TEXT NOT NULL
 );
@@ -71,6 +72,9 @@ class CharacterStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(CHAR_SCHEMA_SQL)
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(characters)").fetchall()}
+            if "res_offsets_json" not in cols:
+                conn.execute("ALTER TABLE characters ADD COLUMN res_offsets_json TEXT NOT NULL DEFAULT '{}'")
             cnt = conn.execute("SELECT COUNT(*) FROM characters").fetchone()[0]
             if cnt == 0:
                 now_iso = datetime.now(timezone.utc).isoformat()
@@ -100,7 +104,23 @@ class CharacterStore:
         if "weapon" in equipped and "weapon_1" not in equipped:
             equipped["weapon_1"] = equipped.pop("weapon")
         d["equipped"] = equipped
+        d["res_offsets"] = json.loads(d.pop("res_offsets_json", None) or "{}")
         return d
+
+    def update_res_offsets(self, char_id: int, offsets: dict[str, int]) -> dict[str, Any] | None:
+        now_iso = datetime.now(timezone.utc).isoformat()
+        clean = {
+            k: int(offsets.get(k) or 0)
+            for k in ("fire_res", "cold_res", "lightning_res", "chaos_res")
+        }
+        with self._connect() as conn:
+            cur = conn.execute(
+                "UPDATE characters SET res_offsets_json = ?, updated_at = ? WHERE char_id = ?",
+                (json.dumps(clean, ensure_ascii=False), now_iso, char_id),
+            )
+            if (cur.rowcount or 0) == 0:
+                return None
+        return self.get_character(char_id)
 
     def get_character(self, char_id: int) -> dict[str, Any] | None:
         with self._connect() as conn:

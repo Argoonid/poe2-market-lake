@@ -182,3 +182,102 @@ def test_magic_item_base_lookup_strips_affixes(tmp_path: Path) -> None:
     assert info["name"] == "Hunter Hood"
     fams = cat.list_target_families("Helmets", "Stallion's Hunter Hood of the Fox", ilvl=44)
     assert any(f["label"] == "Maximum Life" for f in fams)
+
+
+def test_legality_blocks_regal_on_rare_and_enforces_1_0_rules() -> None:
+    from companion.domain.crafting.legality import evaluate_legality, infer_spent_material
+
+    magic_raw = """Item Class: Boots
+Rarity: Magic
+Stallion's Lizardscale Boots
+--------
+Item Level: 44
+--------
+{ Prefix Modifier "Stallion's" (Tier: 4) }
+20% increased Movement Speed
+"""
+    rare_raw = """Item Class: Boots
+Rarity: Rare
+Pain Stride
+Lizardscale Boots
+--------
+Item Level: 44
+--------
+{ Prefix Modifier "Stallion's" (Tier: 4) }
+20% increased Movement Speed
+{ Prefix Modifier "Vigorous" (Tier: 8) }
++30 to maximum Life
+{ Suffix Modifier "of the Walrus" (Tier: 5) }
++22% to Cold Resistance
+{ Suffix Modifier "of the Whale" (Tier: 7) }
++55 to Stun Threshold
+"""
+    magic_item = parse_item_text(magic_raw)
+    rare_item = parse_item_text(rare_raw)
+
+    assert evaluate_legality(magic_item, "regal")[0] is True
+    assert evaluate_legality(magic_item, "augment")[0] is True
+    assert evaluate_legality(magic_item, "scarlet_hide")[0] is False
+
+    assert evaluate_legality(rare_item, "regal")[0] is False
+    assert evaluate_legality(rare_item, "transmute")[0] is False
+    assert evaluate_legality(rare_item, "scarlet_hide")[0] is True
+    assert evaluate_legality(rare_item, "gnawed_rib")[0] is True
+    assert evaluate_legality(rare_item, "bloodvial_eldra")[0] is False  # ilvl 44 < 65
+    assert evaluate_legality(rare_item, "vaal", is_equipped=True)[0] is False
+
+    inferred_key, _ = infer_spent_material(magic_item, rare_item)
+    assert inferred_key == "alchemy" or inferred_key == "regal"
+
+
+def test_inventory_live_rate_override_and_project_lock_rollback(tmp_path: Path) -> None:
+    from companion.storage.craft_projects import CraftProjectsStore, can_attach_scan_to_locked
+    from companion.storage.inventory import InventoryStore, parse_stack_size
+
+    inv = InventoryStore(tmp_path / "inv.db")
+    qty, mx = parse_stack_size("Item Class: Stackable Currency\nRarity: Currency\nExalted Orb\n--------\nStack Size: 16/20\n")
+    assert qty == 16 and mx == 20
+
+    inv.upsert_stock("Exalted Orb", 16)
+    inv.set_rate_overrides(divine_ex=196.0, chaos_ex=6.6)
+    market = FakeMarketLookup({"Divine Orb": 157.0, "Chaos Orb": 6.0, "Omen of Light": 900.0, "Exalted Orb": 1.0})
+    resolver = CostResolver(market, inventory=inv)
+
+    assert resolver.resolve_key("divine")["price_ex"] == 196.0
+    assert resolver.resolve_key("chaos")["price_ex"] == 6.6
+    assert resolver.resolve_key("exalted")["in_stock"] == 16
+    assert resolver.resolve_key("omen_light")["price_ex"] > 1100.0  # пересчитан пропорционально live Div
+
+    pstore = CraftProjectsStore(tmp_path / "proj.db")
+    s0 = {
+        "content_hash": "h0",
+        "name": "Stallion's Lizardscale Boots",
+        "base_type": "Lizardscale Boots",
+        "item_class": "Boots",
+        "item_level": 44,
+        "parsed": {"name": "Stallion's Lizardscale Boots", "mods": [{"text": "20% increased Movement Speed"}]},
+    }
+    s1 = {
+        "content_hash": "h1",
+        "name": "Pain Stride",
+        "base_type": "Lizardscale Boots",
+        "item_class": "Boots",
+        "item_level": 44,
+        "parsed": {"name": "Pain Stride", "mods": [{"text": "20% increased Movement Speed"}, {"text": "+22% to Cold Resistance"}]},
+    }
+    proj = pstore.create_project(s0, char_id=1, mode="own_stock", lock_on_create=True)
+    assert proj["is_locked"] is True
+
+    # Даже после смены имени Magic -> Rare залоченный проект принимает скан
+    ok, _ = can_attach_scan_to_locked(proj, s1)
+    assert ok is True
+
+    after_step = pstore.add_step(proj["project_id"], s1, "Авто: Regal Orb", "regal", 0.5, 250)
+    assert after_step is not None and after_step["steps_count"] == 1
+    assert after_step["name"] == "Pain Stride"
+
+    # Откат шага при миссклике восстанавливает имя и затраты
+    rolled = pstore.delete_step(proj["project_id"], after_step["latest_step"]["step_id"])
+    assert rolled is not None and rolled["steps_count"] == 0
+    assert rolled["sunk_cost_ex"] == 0.0
+    assert rolled["name"] == "Stallion's Lizardscale Boots"

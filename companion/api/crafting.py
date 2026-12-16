@@ -12,19 +12,34 @@ from pydantic import BaseModel, Field
 from companion.api.deps import get_container
 from companion.container import CompanionContainer
 from companion.domain.crafting.guidebook import compute_ev_metrics
-from companion.domain.crafting.mechanics import PLAYBOOKS
+from companion.domain.crafting.mechanics import PLAYBOOKS, STRATEGIES
 from companion.paths import OPS_LOG_PATH
 
 router = APIRouter(prefix="/api/crafting", tags=["crafting"])
+
+VALID_MODES_REGEX = "^(own_stock|safe_okup|balanced_ev|max_win|profit_ev|self_craft|controlled_gamble)$"
 
 
 class BudgetPayload(BaseModel):
     budget_ex: float = Field(..., ge=1.0, le=100000.0)
 
 
+class RateOverridesPayload(BaseModel):
+    divine_ex: float | None = Field(default=None, ge=0.0, le=100000.0)
+    chaos_ex: float | None = Field(default=None, ge=0.0, le=10000.0)
+
+
+class InventoryBulkPayload(BaseModel):
+    items: dict[str, int] = Field(default_factory=dict)
+
+
+class ProjectLockPayload(BaseModel):
+    locked: bool
+
+
 class ProjectCreatePayload(BaseModel):
     scan_id: int
-    mode: str = Field(default="controlled_gamble", pattern="^(profit_ev|self_craft|controlled_gamble)$")
+    mode: str = Field(default="balanced_ev", pattern=VALID_MODES_REGEX)
     playbook_key: str = Field(default="forgemark_sub64")
     budget_limit_ex: float = Field(default=30.0, ge=1.0, le=100000.0)
     base_cost_ex: float = Field(default=0.0, ge=0.0, le=100000.0)
@@ -32,10 +47,11 @@ class ProjectCreatePayload(BaseModel):
     residual_miss_ex: float = Field(default=0.0, ge=0.0, le=500000.0)
     target_groups: list[str] = Field(default_factory=list)
     notes: str | None = None
+    lock_on_create: bool = True
 
 
 class ProjectUpdatePayload(BaseModel):
-    mode: str | None = Field(default=None, pattern="^(profit_ev|self_craft|controlled_gamble)$")
+    mode: str | None = Field(default=None, pattern=VALID_MODES_REGEX)
     playbook_key: str | None = None
     budget_limit_ex: float | None = Field(default=None, ge=1.0, le=100000.0)
     base_cost_ex: float | None = Field(default=None, ge=0.0, le=100000.0)
@@ -72,7 +88,10 @@ def get_crafting_overview(c: CompanionContainer = Depends(get_container)) -> dic
     return {
         "budget_ex": c.budget_ex,
         "catalog": c.craft_catalog.get_status(),
+        "strategies": STRATEGIES,
         "playbooks": PLAYBOOKS,
+        "rates": c.cost_resolver.get_effective_rates(),
+        "inventory": c.inventory_store.list_stock(),
         "materials": c.cost_resolver.list_key_materials(),
         "recipes": _price_ops_recipes(c),
     }
@@ -84,6 +103,45 @@ def update_budget(
     c: CompanionContainer = Depends(get_container),
 ) -> dict[str, Any]:
     return {"budget_ex": c.set_budget_ex(payload.budget_ex)}
+
+
+@router.get("/rates")
+def get_rates(c: CompanionContainer = Depends(get_container)) -> dict[str, Any]:
+    return c.cost_resolver.get_effective_rates()
+
+
+@router.put("/rates")
+async def update_rates(
+    payload: RateOverridesPayload,
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    c.inventory_store.set_rate_overrides(divine_ex=payload.divine_ex, chaos_ex=payload.chaos_ex)
+    rates = c.cost_resolver.get_effective_rates()
+    await c.hub.broadcast({"type": "projects_updated"})
+    return rates
+
+
+@router.delete("/rates")
+async def reset_rates(c: CompanionContainer = Depends(get_container)) -> dict[str, Any]:
+    c.inventory_store.clear_rate_overrides()
+    rates = c.cost_resolver.get_effective_rates()
+    await c.hub.broadcast({"type": "projects_updated"})
+    return rates
+
+
+@router.get("/inventory")
+def get_inventory(c: CompanionContainer = Depends(get_container)) -> dict[str, Any]:
+    return {"items": c.inventory_store.list_stock()}
+
+
+@router.put("/inventory")
+async def update_inventory(
+    payload: InventoryBulkPayload,
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    saved = c.inventory_store.bulk_upsert_by_key(payload.items)
+    await c.hub.broadcast({"type": "inventory_updated", "payload": saved})
+    return {"items": c.inventory_store.list_stock()}
 
 
 @router.get("/projects")
@@ -116,7 +174,9 @@ async def create_project(
     ilvl = int(scan.get("item_level") or 1)
     pb_key = payload.playbook_key
     if pb_key not in PLAYBOOKS:
-        pb_key = "forgemark_sub64" if ilvl <= 64 else "forgemark_bloodvial_endgame"
+        pb_key = "clean_base_essence" if scan["rarity"] in {"Normal", "Magic"} else (
+            "forgemark_sub64" if ilvl <= 64 else "forgemark_bloodvial_endgame"
+        )
 
     proj = c.projects_store.create_project(
         scan=scan,
@@ -129,6 +189,7 @@ async def create_project(
         residual_miss_ex=payload.residual_miss_ex,
         target_groups=payload.target_groups,
         notes=payload.notes,
+        lock_on_create=payload.lock_on_create,
     )
     await c.hub.broadcast({"type": "projects_updated"})
     return proj
@@ -141,7 +202,7 @@ def export_projects_csv(c: CompanionContainer = Depends(get_container)) -> Respo
     writer = csv.writer(buf)
     writer.writerow([
         "project_id", "name", "base_type", "item_class", "item_level",
-        "mode", "playbook_key", "status", "budget_limit_ex", "base_cost_ex",
+        "strategy", "playbook_key", "status", "budget_limit_ex", "base_cost_ex",
         "steps_count", "sunk_cost_ex", "total_gold", "target_sell_ex",
         "final_sale_ex", "real_pnl_ex", "real_roi_pct", "created_at", "updated_at",
     ])
@@ -173,8 +234,22 @@ def get_project_detail(
     targets = c.craft_catalog.list_target_families(
         proj["item_class"], proj.get("base_type"), int(proj["item_level"])
     )
-    gb = c.guidebook.build_guidebook(proj)
+    active_char = c.char_store.get_active_character()
+    gb = c.guidebook.build_guidebook(proj, active_char=active_char)
     return {"project": proj, "available_targets": targets, "guidebook": gb}
+
+
+@router.post("/projects/{project_id}/lock")
+async def toggle_project_lock(
+    project_id: int,
+    payload: ProjectLockPayload,
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    updated = c.projects_store.set_project_lock(project_id, payload.locked)
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Проект не найден.")
+    await c.hub.broadcast({"type": "projects_updated"})
+    return {"project": updated}
 
 
 @router.patch("/projects/{project_id}")
@@ -197,7 +272,8 @@ async def update_project(
     if updated is None:
         raise HTTPException(status_code=404, detail="Проект не найден.")
     await c.hub.broadcast({"type": "projects_updated"})
-    return {"project": updated, "guidebook": c.guidebook.build_guidebook(updated)}
+    active_char = c.char_store.get_active_character()
+    return {"project": updated, "guidebook": c.guidebook.build_guidebook(updated, active_char=active_char)}
 
 
 @router.post("/projects/{project_id}/simulate")
@@ -209,8 +285,10 @@ def simulate_project_endpoint(
     proj = c.projects_store.get_project(project_id)
     if proj is None:
         raise HTTPException(status_code=404, detail="Проект не найден.")
+    active_char = c.char_store.get_active_character()
     gb = c.guidebook.build_guidebook(
         proj,
+        active_char=active_char,
         step_material_key=payload.step_material_key,
         custom_step_cost_ex=payload.custom_step_cost_ex,
         custom_p_hit_pct=payload.custom_p_hit_pct,
@@ -253,7 +331,25 @@ async def add_project_step(
     if updated is None:
         raise HTTPException(status_code=404, detail="Проект не найден.")
     await c.hub.broadcast({"type": "projects_updated"})
-    return {"project": updated, "guidebook": c.guidebook.build_guidebook(updated)}
+    active_char = c.char_store.get_active_character()
+    return {"project": updated, "guidebook": c.guidebook.build_guidebook(updated, active_char=active_char)}
+
+
+@router.delete("/projects/{project_id}/steps/{step_id}")
+async def delete_project_step(
+    project_id: int,
+    step_id: int,
+    c: CompanionContainer = Depends(get_container),
+) -> dict[str, Any]:
+    try:
+        updated = c.projects_store.delete_step(project_id, step_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Проект или шаг не найден.")
+    await c.hub.broadcast({"type": "projects_updated"})
+    active_char = c.char_store.get_active_character()
+    return {"project": updated, "guidebook": c.guidebook.build_guidebook(updated, active_char=active_char)}
 
 
 @router.post("/projects/{project_id}/close")
@@ -315,3 +411,8 @@ def _price_ops_recipes(c: CompanionContainer) -> list[dict[str, Any]]:
             }
         )
     return out
+
+
+from companion.api.trade2 import router as _trade2_router  # noqa: E402
+
+router.include_router(_trade2_router)

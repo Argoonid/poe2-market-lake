@@ -36,7 +36,10 @@
           <span id="charMeta"></span>
           <span id="logStatus" class="muted" style="font-size:11.5px;"></span>
         </div>
-        <button id="btnEditChar">Настроить / + Герой</button>
+        <div class="controls" style="gap:6px;">
+          <button id="btnToggleCalRes" title="Вбей реальные резисты из окна персонажа (C) — кукла запомнит квесты и дерево">Калибровка (C)</button>
+          <button id="btnEditChar">Настроить / + Герой</button>
+        </div>
       </div>
 
       <div id="charFormBox" class="char-form hidden">
@@ -45,14 +48,27 @@
         <select id="cfArchetype"></select>
         <input id="cfLevel" type="number" min="1" max="100" value="30" style="width:70px;" />
         <select id="cfStage">
-          <option value="act_1">Act 1</option>
-          <option value="act_2">Act 2</option>
-          <option value="act_3">Act 3</option>
-          <option value="act_4">Act 4</option>
-          <option value="campaign_late">Campaign Late (56-64)</option>
-          <option value="endgame">Endgame (65+)</option>
+          <option value="act_1">Act 1 (0%)</option>
+          <option value="act_2">Act 2 (-10%)</option>
+          <option value="act_3">Act 3 (-20%)</option>
+          <option value="act_4">Act 4 (-30%)</option>
+          <option value="act_5">Act 5 (-40%)</option>
+          <option value="act_6">Act 6 (-50%)</option>
+          <option value="campaign_late">Campaign Late (-50%)</option>
+          <option value="endgame">Endgame (-60%)</option>
         </select>
         <button id="btnSaveChar" class="violet">Сохранить</button>
+      </div>
+
+      <div id="calResBox" class="char-form hidden">
+        <span class="muted" style="font-size:12px;">Из окна (C) в игре (цифра в скобках):</span>
+        <label class="muted">Fire</label><input id="calFire" type="number" style="width:64px;" />
+        <label class="muted">Cold</label><input id="calCold" type="number" style="width:64px;" />
+        <label class="muted">Light</label><input id="calLight" type="number" style="width:64px;" />
+        <label class="muted">Chaos</label><input id="calChaos" type="number" style="width:64px;" />
+        <button id="btnSaveCalRes" class="primary">Откалибровать</button>
+        <button id="btnResetCalRes">Сбросить</button>
+        <span id="calOffsetHint" class="muted" style="font-size:11px; margin-left:auto;"></span>
       </div>
 
       <div id="healthBar" class="health-bar"></div>
@@ -85,6 +101,7 @@
               <option value="TRASH">Разбор / Мусор</option>
             </select>
             <button id="btnTogglePaste">Вставка</button>
+            <button id="btnCopySlice" title="Копировать до 20 предметов по текущему фильтру в Markdown для анализа">Срез (20)</button>
             <button id="btnClearScans">Очистить</button>
           </div>
 
@@ -111,19 +128,51 @@
       <div id="stepCandidateBanner" class="proj-banner hidden"></div>
 
       <div class="subtabs">
-        <button class="subtab active" data-subtab="workspace">Мастерская (Проект)</button>
-        <button class="subtab" data-subtab="pricer">Прайсер и Рецепты 1.0</button>
-        <button class="subtab" data-subtab="journal">Журнал крафтов</button>
-        <span id="craftCatalogBadge" class="muted" style="margin-left:auto; font-size:11.5px;"></span>
+        <button class="subtab active" data-subtab="workspace">Мастерская</button>
+        <button class="subtab" data-subtab="inventory">Запасы (Ctrl+C)</button>
+        <button class="subtab" data-subtab="pricer">Прайсер 1.0</button>
+        <button class="subtab" data-subtab="journal">Журнал</button>
+
+        <div class="rate-strip" title="Быстрый live-курс из Currency Exchange — мгновенно пересчитывает все цены материалов">
+          <label>1 Div:</label>
+          <input id="rateDivInput" type="number" min="1" step="0.5" placeholder="196" />
+          <label>1 Chaos:</label>
+          <input id="rateChaosInput" type="number" min="0.1" step="0.1" placeholder="6.5" />
+          <button id="btnApplyRates" class="primary">Курс</button>
+          <button id="btnResetRates" title="Вернуть курс из Neon">Сброс</button>
+          <span id="rateStatusTag" class="muted" style="font-size:11px;"></span>
+        </div>
       </div>
 
       <div id="craft-sub-workspace">
         <div class="toolbar">
           <select id="projectSelect" style="min-width:300px;"></select>
-          <button id="btnDeleteProject">Удалить проект</button>
+          <button id="btnToggleLock" title="Залоченный проект автоматически принимает Ctrl+Alt+C как новый шаг даже после смены имени и редкости">Залочить</button>
+          <button id="btnDeleteProject">Удалить</button>
+          <span id="craftCatalogBadge" class="muted" style="margin-left:auto; font-size:11.5px;"></span>
         </div>
         <div id="projectWorkspace">
-          <div class="muted">Выбери предмет на вкладке «Экипировка и Сундук» и нажми «+ В Craft Lab».</div>
+          <div class="card muted">Открой предмет на вкладке «Экипировка и Сундук» и нажми «+ В Craft Lab».</div>
+        </div>
+      </div>
+
+      <div id="craft-sub-inventory" class="hidden">
+        <div class="card">
+          <div class="card-title">
+            <span>Запасы крафт-валюты (для стратегии «Из запасов» и подсветки дефицита)</span>
+            <button id="btnSaveQuickStock" class="primary">Сохранить запасы</button>
+          </div>
+          <div class="muted" style="font-size:12px; margin-bottom:10px;">
+            В игре наведи мышь на любой стек валюты в сундуке и нажми <strong>Ctrl+C</strong> — количество подтянется сюда автоматически. Основные позиции можно быстро поправить ниже:
+          </div>
+          <div id="quickStockGrid" class="stock-grid"></div>
+          <div class="ws-label">Все зафиксированные стеки</div>
+          <table>
+            <thead>
+              <tr><th>Валюта</th><th>Ключ</th><th class="num">Кол-во</th><th>Обновлено (UTC)</th></tr>
+            </thead>
+            <tbody id="allInventoryBody"></tbody>
+          </table>
         </div>
       </div>
 
@@ -131,13 +180,13 @@
         <div class="pricer-grid">
           <div class="card">
             <div class="card-title">
-              <span>Курсы крафт-материалов (SQLite кэш)</span>
+              <span>Курсы крафт-материалов</span>
               <input id="craftMatSearch" type="text" placeholder="Фильтр..." style="width:180px;" />
             </div>
             <div style="max-height:560px; overflow-y:auto;">
               <table>
                 <thead>
-                  <tr><th>Материал</th><th>Тип</th><th class="num">Цена (Ex)</th><th class="num">Объём</th><th>Статус</th></tr>
+                  <tr><th>Материал</th><th>Тип</th><th class="num">Запас</th><th class="num">Цена (Ex)</th><th class="num">Объём</th></tr>
                 </thead>
                 <tbody id="craftMaterialsBody"></tbody>
               </table>
@@ -160,7 +209,7 @@
         <div class="card">
           <div class="card-title">
             <span>Журнал завершённых крафтов (План vs Факт)</span>
-            <a href="/api/crafting/projects/export" style="font-size:12px;">Скачать CSV (для Pandas)</a>
+            <a href="/api/crafting/projects/export" style="font-size:12px;">Скачать CSV (Pandas)</a>
           </div>
           <div id="journalSummary" class="kpi-strip"></div>
           <table>
@@ -198,6 +247,7 @@
 
   <script src="/static/icons.js"></script>
   <script src="/static/doll.js"></script>
+  <script src="/static/trade2_ui.js"></script>
   <script src="/static/craft_lab.js"></script>
   <script src="/static/app.js"></script>
 </body>

@@ -6,6 +6,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from companion.domain.crafting.catalog import normalize_item_class
+from companion.domain.crafting.mechanics import normalize_strategy
 from companion.paths import COMPANION_DB_PATH as DEFAULT_DB_PATH
 
 PROJECTS_SCHEMA_SQL = """
@@ -16,7 +18,7 @@ CREATE TABLE IF NOT EXISTS craft_projects (
     base_type TEXT,
     item_class TEXT NOT NULL,
     item_level INTEGER NOT NULL DEFAULT 1,
-    mode TEXT NOT NULL DEFAULT 'controlled_gamble',
+    mode TEXT NOT NULL DEFAULT 'balanced_ev',
     playbook_key TEXT NOT NULL DEFAULT 'forgemark_sub64',
     budget_limit_ex REAL NOT NULL DEFAULT 30.0,
     base_cost_ex REAL NOT NULL DEFAULT 0.0,
@@ -24,6 +26,7 @@ CREATE TABLE IF NOT EXISTS craft_projects (
     residual_miss_ex REAL NOT NULL DEFAULT 0.0,
     target_groups_json TEXT NOT NULL DEFAULT '[]',
     status TEXT NOT NULL DEFAULT 'active',
+    is_locked INTEGER NOT NULL DEFAULT 0,
     final_sale_ex REAL,
     notes TEXT,
     created_at TEXT NOT NULL,
@@ -65,6 +68,25 @@ def compute_mod_diff(
     }
 
 
+def can_attach_scan_to_locked(project: dict[str, Any], scan: dict[str, Any]) -> tuple[bool, str]:
+    """
+    Проверяет, относится ли обновлённый скан к залоченному проекту.
+    Имя и редкость (Normal -> Magic -> Rare) могут свободно меняться при крафте;
+    якорем служат item_class и item_level (+ отличие content_hash).
+    """
+    if str(scan.get("content_hash") or "") == str(project.get("latest_hash") or ""):
+        return False, "Состояние предмета не изменилось."
+    p_cls = normalize_item_class(str(project.get("item_class") or ""))
+    s_cls = normalize_item_class(str(scan.get("item_class") or ""))
+    if p_cls != s_cls:
+        return False, f"Другой класс предмета ({scan.get('item_class')} != {project.get('item_class')})."
+    p_ilvl = int(project.get("item_level") or 0)
+    s_ilvl = int(scan.get("item_level") or 0)
+    if p_ilvl > 0 and s_ilvl > 0 and p_ilvl != s_ilvl:
+        return False, f"Другой ilvl ({s_ilvl} != {p_ilvl})."
+    return True, "OK"
+
+
 class CraftProjectsStore:
     def __init__(self, db_path: Path = DEFAULT_DB_PATH) -> None:
         self.db_path = db_path
@@ -81,12 +103,15 @@ class CraftProjectsStore:
         with self._connect() as conn:
             conn.execute("PRAGMA journal_mode=WAL")
             conn.executescript(PROJECTS_SCHEMA_SQL)
+            cols = {r["name"] for r in conn.execute("PRAGMA table_info(craft_projects)").fetchall()}
+            if "is_locked" not in cols:
+                conn.execute("ALTER TABLE craft_projects ADD COLUMN is_locked INTEGER NOT NULL DEFAULT 0")
 
     def create_project(
         self,
         scan: dict[str, Any],
         char_id: int | None,
-        mode: str = "controlled_gamble",
+        mode: str = "balanced_ev",
         playbook_key: str = "forgemark_sub64",
         budget_limit_ex: float = 30.0,
         base_cost_ex: float = 0.0,
@@ -94,17 +119,21 @@ class CraftProjectsStore:
         residual_miss_ex: float = 0.0,
         target_groups: list[str] | None = None,
         notes: str | None = None,
+        lock_on_create: bool = True,
     ) -> dict[str, Any]:
         now = datetime.now(timezone.utc).isoformat()
         parsed = scan["parsed"]
+        norm_mode = normalize_strategy(mode)
         with self._connect() as conn:
+            if lock_on_create:
+                conn.execute("UPDATE craft_projects SET is_locked = 0")
             cur = conn.execute(
                 """
                 INSERT INTO craft_projects (
                     char_id, name, base_type, item_class, item_level, mode, playbook_key,
                     budget_limit_ex, base_cost_ex, target_sell_ex, residual_miss_ex,
-                    target_groups_json, status, notes, created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)
+                    target_groups_json, status, is_locked, notes, created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)
                 """,
                 (
                     char_id,
@@ -112,13 +141,14 @@ class CraftProjectsStore:
                     scan.get("base_type"),
                     scan["item_class"],
                     int(scan.get("item_level") or 1),
-                    mode,
+                    norm_mode,
                     playbook_key,
                     float(budget_limit_ex),
                     float(base_cost_ex),
                     float(target_sell_ex) if target_sell_ex is not None else None,
                     float(residual_miss_ex),
                     json.dumps(target_groups or [], ensure_ascii=False),
+                    1 if lock_on_create else 0,
                     notes,
                     now,
                     now,
@@ -130,7 +160,7 @@ class CraftProjectsStore:
                 INSERT INTO craft_project_steps (
                     project_id, step_num, content_hash, action_label, material_key,
                     cost_ex, cost_gold, mod_diff_json, parsed_json, notes, created_at
-                ) VALUES (?, 0, ?, 'Шаг 0: Исходная база', NULL, 0.0, 0, '{}', ?, ?, ?)
+                ) VALUES (?, 0, ?, 'Исходная база', NULL, 0.0, 0, '{}', ?, ?, ?)
                 """,
                 (
                     project_id,
@@ -141,6 +171,34 @@ class CraftProjectsStore:
                 ),
             )
         return self.get_project(project_id)  # type: ignore[return-value]
+
+    def set_project_lock(self, project_id: int, locked: bool) -> dict[str, Any] | None:
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT project_id FROM craft_projects WHERE project_id = ?", (project_id,)
+            ).fetchone()
+            if row is None:
+                return None
+            if locked:
+                conn.execute("UPDATE craft_projects SET is_locked = 0")
+                conn.execute(
+                    "UPDATE craft_projects SET is_locked = 1, updated_at = ? WHERE project_id = ?",
+                    (now, project_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE craft_projects SET is_locked = 0, updated_at = ? WHERE project_id = ?",
+                    (now, project_id),
+                )
+        return self.get_project(project_id)
+
+    def get_locked_project(self) -> dict[str, Any] | None:
+        with self._connect() as conn:
+            row = conn.execute(
+                "SELECT project_id FROM craft_projects WHERE is_locked = 1 AND status = 'active' LIMIT 1"
+            ).fetchone()
+        return self.get_project(int(row["project_id"])) if row is not None else None
 
     def update_project_settings(
         self,
@@ -155,6 +213,7 @@ class CraftProjectsStore:
         notes: str | None = None,
     ) -> dict[str, Any] | None:
         now = datetime.now(timezone.utc).isoformat()
+        norm_mode = normalize_strategy(mode) if mode is not None else None
         with self._connect() as conn:
             row = conn.execute(
                 "SELECT * FROM craft_projects WHERE project_id = ?", (project_id,)
@@ -177,7 +236,7 @@ class CraftProjectsStore:
                 WHERE project_id = ?
                 """,
                 (
-                    mode,
+                    norm_mode,
                     playbook_key,
                     budget_limit_ex,
                     base_cost_ex,
@@ -241,9 +300,47 @@ class CraftProjectsStore:
                 ),
             )
             conn.execute(
-                "UPDATE craft_projects SET name = ?, updated_at = ? WHERE project_id = ?",
-                (scan["name"], now, project_id),
+                "UPDATE craft_projects SET name = ?, base_type = COALESCE(?, base_type), updated_at = ? WHERE project_id = ?",
+                (scan["name"], scan.get("base_type"), now, project_id),
             )
+        return self.get_project(project_id)
+
+    def delete_step(self, project_id: int, step_id: int) -> dict[str, Any] | None:
+        """Удаляет ошибочный шаг (кроме Шага 0) и пересчитывает номера, дифф модов и текущее имя."""
+        now = datetime.now(timezone.utc).isoformat()
+        with self._connect() as conn:
+            target = conn.execute(
+                "SELECT step_id, step_num FROM craft_project_steps WHERE project_id = ? AND step_id = ?",
+                (project_id, step_id),
+            ).fetchone()
+            if target is None:
+                return None
+            if int(target["step_num"]) == 0:
+                raise ValueError("Нельзя удалить исходный Шаг 0 — удали весь проект целиком.")
+
+            conn.execute("DELETE FROM craft_project_steps WHERE step_id = ?", (step_id,))
+            remaining = conn.execute(
+                "SELECT step_id, parsed_json FROM craft_project_steps WHERE project_id = ? ORDER BY step_num ASC, step_id ASC",
+                (project_id,),
+            ).fetchall()
+
+            prev_parsed: dict[str, Any] | None = None
+            last_name = None
+            for idx, r in enumerate(remaining):
+                cur_parsed = json.loads(r["parsed_json"])
+                diff = compute_mod_diff(prev_parsed, cur_parsed) if idx > 0 else {}
+                conn.execute(
+                    "UPDATE craft_project_steps SET step_num = ?, mod_diff_json = ? WHERE step_id = ?",
+                    (idx, json.dumps(diff, ensure_ascii=False), r["step_id"]),
+                )
+                prev_parsed = cur_parsed
+                last_name = cur_parsed.get("name")
+
+            if last_name:
+                conn.execute(
+                    "UPDATE craft_projects SET name = ?, updated_at = ? WHERE project_id = ?",
+                    (str(last_name), now, project_id),
+                )
         return self.get_project(project_id)
 
     def close_project(
@@ -256,6 +353,7 @@ class CraftProjectsStore:
         if status not in {"sold", "equipped", "bricked", "active"}:
             raise ValueError(f"Недопустимый статус проекта: {status}")
         now = datetime.now(timezone.utc).isoformat()
+        unlock = 0 if status != "active" else None
         with self._connect() as conn:
             exists = conn.execute(
                 "SELECT project_id FROM craft_projects WHERE project_id = ?", (project_id,)
@@ -266,12 +364,13 @@ class CraftProjectsStore:
                 """
                 UPDATE craft_projects
                 SET status = ?,
+                    is_locked = COALESCE(?, is_locked),
                     final_sale_ex = ?,
                     notes = COALESCE(?, notes),
                     updated_at = ?
                 WHERE project_id = ?
                 """,
-                (status, final_sale_ex, notes, now, project_id),
+                (status, unlock, final_sale_ex, notes, now, project_id),
             )
         return self.get_project(project_id)
 
@@ -297,12 +396,12 @@ class CraftProjectsStore:
         with self._connect() as conn:
             if status:
                 rows = conn.execute(
-                    "SELECT * FROM craft_projects WHERE status = ? ORDER BY updated_at DESC",
+                    "SELECT * FROM craft_projects WHERE status = ? ORDER BY is_locked DESC, updated_at DESC",
                     (status,),
                 ).fetchall()
             else:
                 rows = conn.execute(
-                    "SELECT * FROM craft_projects ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, updated_at DESC"
+                    "SELECT * FROM craft_projects ORDER BY CASE WHEN status = 'active' THEN 0 ELSE 1 END, is_locked DESC, updated_at DESC"
                 ).fetchall()
 
             out: list[dict[str, Any]] = []
@@ -315,33 +414,17 @@ class CraftProjectsStore:
         return out
 
     def find_matching_active_project(self, scan: dict[str, Any]) -> dict[str, Any] | None:
-        """Полуавтоматический поиск активного проекта, которому принадлежит обновлённый скан."""
-        active = self.list_projects(status="active")
-        scan_base = str(scan.get("base_type") or "").strip().lower()
-        scan_cls = str(scan.get("item_class") or "").strip().lower()
-        scan_ilvl = int(scan.get("item_level") or 0)
-        scan_name = str(scan.get("name") or "").strip().lower()
-        scan_hash = str(scan.get("content_hash") or "")
-
-        for proj in active:
-            if proj["latest_hash"] == scan_hash:
-                continue
-            p_base = str(proj.get("base_type") or "").strip().lower()
-            p_cls = str(proj.get("item_class") or "").strip().lower()
-            p_ilvl = int(proj.get("item_level") or 0)
-            p_name = str(proj.get("name") or "").strip().lower()
-
-            same_ilvl = (p_ilvl == scan_ilvl)
-            same_cls = (p_cls == scan_cls)
-            same_base = bool(p_base and scan_base and p_base == scan_base)
-
-            if same_ilvl and same_cls and (same_base or p_name == scan_name):
+        for proj in self.list_projects(status="active"):
+            ok, _ = can_attach_scan_to_locked(proj, scan)
+            if ok:
                 return proj
         return None
 
     @staticmethod
     def _hydrate(row: sqlite3.Row, step_rows: list[sqlite3.Row]) -> dict[str, Any]:
         d = dict(row)
+        d["mode"] = normalize_strategy(d.get("mode"))
+        d["is_locked"] = bool(d.get("is_locked"))
         d["target_groups"] = json.loads(d.pop("target_groups_json") or "[]")
         steps: list[dict[str, Any]] = []
         spent_steps_ex = 0.0

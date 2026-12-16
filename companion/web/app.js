@@ -67,6 +67,29 @@
     );
     $("btnSet1").classList.toggle("seg-active", weaponSet === 1);
     $("btnSet2").classList.toggle("seg-active", weaponSet === 2);
+    syncCalibrationUi();
+  }
+
+  function syncCalibrationUi() {
+    const net = buildHealth?.net || {};
+    const off = buildHealth?.res_offsets || {};
+    if ($("calFire") && $("calResBox")?.classList.contains("hidden")) {
+      $("calFire").value = net.fire_res ?? 0;
+      $("calCold").value = net.cold_res ?? 0;
+      $("calLight").value = net.lightning_res ?? 0;
+      $("calChaos").value = net.chaos_res ?? 0;
+    }
+    const btn = $("btnToggleCalRes");
+    if (btn) {
+      btn.classList.toggle("lock-on", Boolean(buildHealth?.calibrated));
+      btn.textContent = buildHealth?.calibrated ? "Калибровка (C) ✓" : "Калибровка (C)";
+    }
+    if ($("calOffsetHint")) {
+      const fmt = (v) => (v >= 0 ? `+${v}` : `${v}`);
+      $("calOffsetHint").textContent = buildHealth?.calibrated
+        ? `База (квесты+дерево): F ${fmt(off.fire_res || 0)}% · C ${fmt(off.cold_res || 0)}% · L ${fmt(off.lightning_res || 0)}% · Ch ${fmt(off.chaos_res || 0)}%`
+        : "Не откалибровано (сначала закрепи актуальный шмот на кукле)";
+    }
   }
 
   function renderCharacterBar(logPath) {
@@ -105,14 +128,48 @@
     if (cur) renderDetail(cur);
   }
 
-  function renderScans() {
+  function getFilteredScans() {
     const filt = $("verdictFilter").value;
-    const filtered = scans.filter((s) => {
+    return scans.filter((s) => {
       if (filt === "ALL") return true;
       if (filt === "VALUABLE") return ["HIGH_VALUE", "KEEP_HIGH", "CRAFT_BASE", "SELF_USE", "QUICK_FLIP", "MARKET_HIGH", "MARKET_MID", "PRICECHECK"].includes(s.verdict);
       if (filt === "TRASH") return ["SALVAGE", "DISENCHANT", "VENDOR"].includes(s.verdict);
       return s.verdict === filt;
     });
+  }
+
+  function formatScansSliceMarkdown(items) {
+    const heroLine = activeChar
+      ? `Герой: ${activeChar.name} (${activeChar.class_name} lvl ${activeChar.level}, ${activeChar.campaign_stage})`
+      : "Герой: не выбран";
+    const lines = [`# Срез предметов PoE 2 (${items.length} шт.)`, heroLine, ""];
+    items.forEach((s, idx) => {
+      const p = s.parsed || {};
+      const parts = [
+        `${idx + 1}. **${s.name}**`,
+        s.base_type && s.base_type !== s.name ? `(${s.base_type})` : "",
+        `— ${s.rarity} ${s.item_class}, ilvl ${s.item_level || "?"}`,
+        p.total_dps ? `| DPS ${Number(p.total_dps).toFixed(1)}` : "",
+        p.sockets ? `| Soc ${p.sockets}` : "",
+        p.quality ? `| Q${p.quality}%` : "",
+        p.corrupted ? "| CORRUPTED" : "",
+        p.fractured ? "| FRACTURED" : "",
+      ].filter(Boolean);
+      lines.push(parts.join(" "));
+      const priceNote = s.est_price_ex != null ? ` | est ${Number(s.est_price_ex).toFixed(1)} Ex` : "";
+      lines.push(`   - Вердикт: \`${s.verdict}\` (score ${s.score}${priceNote}) — ${s.summary || ""}`);
+      const mods = (p.mods || []).map((m) => {
+        const tag = [m.kind === "implicit" ? "IMP" : (m.slot ? m.slot[0].toUpperCase() : ""), m.tier ? `T${m.tier}` : "", m.kind === "fractured" ? "FRAC" : ""].filter(Boolean).join(" ");
+        return tag ? `[${tag}] ${m.text}` : m.text;
+      });
+      if (mods.length) lines.push(`   - Моды: ${mods.join(" ; ")}`);
+      if ((s.reasons || []).length) lines.push(`   - Причины: ${s.reasons.slice(0, 3).join(" | ")}`);
+    });
+    return lines.join("\n");
+  }
+
+  function renderScans() {
+    const filtered = getFilteredScans();
 
     $("scansBody").innerHTML = filtered.map((s) => {
       const valCol = s.est_price_ex != null ? `${s.est_price_ex.toFixed(1)} Ex` : `${s.score}`;
@@ -320,6 +377,10 @@
         loadCharacters();
       } else if (msg.type === "projects_updated") {
         window.PoeCraftLab.loadAll();
+      } else if (msg.type === "inventory_updated") {
+        window.PoeCraftLab.onInventoryUpdated(msg.payload);
+      } else if (msg.type === "craft_step_auto_logged") {
+        window.PoeCraftLab.showAutoStepToast(msg.payload);
       } else if (msg.type === "craft_step_candidate") {
         window.PoeCraftLab.showStepCandidate(msg.payload);
       }
@@ -386,6 +447,48 @@
     });
     if (res.ok) $("manualInput").value = "";
     else alert((await res.json()).detail || "Ошибка парсинга");
+  };
+  $("btnToggleCalRes").onclick = () => {
+    $("calResBox").classList.toggle("hidden");
+    const net = buildHealth?.net || {};
+    $("calFire").value = net.fire_res ?? 0;
+    $("calCold").value = net.cold_res ?? 0;
+    $("calLight").value = net.lightning_res ?? 0;
+    $("calChaos").value = net.chaos_res ?? 0;
+  };
+  $("btnSaveCalRes").onclick = async () => {
+    if (!activeChar) return;
+    const res = await fetch(`/api/characters/${activeChar.char_id}/calibrate-res`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        fire_res: Number($("calFire").value || 0),
+        cold_res: Number($("calCold").value || 0),
+        lightning_res: Number($("calLight").value || 0),
+        chaos_res: Number($("calChaos").value || 0),
+        weapon_set: weaponSet,
+      }),
+    });
+    if (res.ok) { $("calResBox").classList.add("hidden"); await loadCharacters(); }
+  };
+  $("btnResetCalRes").onclick = async () => {
+    if (!activeChar) return;
+    const res = await fetch(`/api/characters/${activeChar.char_id}/calibrate-res?weapon_set=${weaponSet}`, { method: "DELETE" });
+    if (res.ok) await loadCharacters();
+  };
+  $("btnCopySlice").onclick = async () => {
+    const slice = getFilteredScans().slice(0, 20);
+    if (!slice.length) return alert("Список сканов пуст.");
+    const md = formatScansSliceMarkdown(slice);
+    try {
+      await navigator.clipboard.writeText(md);
+      const btn = $("btnCopySlice");
+      const orig = btn.textContent;
+      btn.textContent = `Скопировано (${slice.length})`;
+      setTimeout(() => { btn.textContent = orig; }, 1600);
+    } catch {
+      prompt("Скопируй срез вручную:", md);
+    }
   };
   $("btnClearScans").onclick = async () => { await fetch("/api/scans", { method: "DELETE" }); };
   $("btnReloadCfg").onclick = async () => {

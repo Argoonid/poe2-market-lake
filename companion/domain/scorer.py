@@ -196,7 +196,11 @@ class ItemScorer:
             score += pts
 
         if item.spirit and item.spirit > 0:
-            score += min(22.0, item.spirit * 0.45)
+            if item.item_class.strip().lower() == "sceptres":
+                if item.spirit >= 145:
+                    score += min(18.0, (item.spirit - 100) * 0.35)
+            else:
+                score += min(22.0, item.spirit * 0.45)
         if item.evasion and item.energy_shield:
             score += 6.0 * weights.get("evasion_es_hybrid", 0.75)
         if item.attacks_per_second and profile and item.attacks_per_second >= profile.min_aps:
@@ -335,9 +339,12 @@ class ItemScorer:
             market_score += 8.0 * self._market_weights.get("evasion_es_hybrid", 0.75)
             reasons.append(f"Гибрид EV/ES ({item.evasion} / {item.energy_shield}).")
 
-        if item.spirit and item.spirit >= 30:
+        if item.spirit and (
+            (cls_low != "sceptres" and item.spirit >= 30)
+            or (cls_low == "sceptres" and item.spirit >= 145)
+        ):
             market_score += 20.0
-            reasons.append(f"Встроенный Spirit +{item.spirit}.")
+            reasons.append(f"Высокий Spirit +{item.spirit}.")
 
         explicit_mods = [m for m in item.mods if m.kind in {"explicit", "fractured", "desecrated"}]
         unique_explicit_cnt = sum(1 for m in explicit_mods if not m.is_hybrid_part)
@@ -364,9 +371,14 @@ class ItemScorer:
             reasons.append("Ценные аффиксы: " + ", ".join(matched_labels[:6]))
 
         item_stats = extract_item_stats(item)
+        eff_spirit_anchor = (
+            int(item_stats.get("spirit") or 0)
+            if cls_low != "sceptres"
+            else (int(item.spirit or 0) - 100 if (item.spirit or 0) >= 145 else 0)
+        )
         has_anchor_mod = (
             any("+Skill Levels" in lbl for lbl in matched_labels)
-            or int(item_stats.get("spirit") or 0) >= 25
+            or eff_spirit_anchor >= 25
             or int(item_stats.get("movement_speed") or 0) >= 25
             or (is_weapon and bool(item.total_dps) and item.total_dps >= 135)
         )
@@ -462,6 +474,9 @@ class ItemScorer:
         if market_score >= 68:
             verdict = "HIGH_VALUE"
             summary = "Высокий потенциал (эндгейм/топ-роллы) — проверить аналоги на trade2"
+        elif self_use_hit and ilvl < 65:
+            verdict = "SELF_USE"
+            summary = self_use_note or f"Апгрейд на персонажа ({char_profile.class_name if char_profile else 'Main'})"
         elif is_craft_base:
             verdict = "CRAFT_BASE"
             top_branch = craft_plan["branches"][0]["title"] if craft_plan and craft_plan.get("branches") else (craft_flag or "Крафт-база")
@@ -545,13 +560,15 @@ class ItemScorer:
             if total_res >= min_res and life >= (55 if in_endgame else 35):
                 return True, f"QUICK_FLIP: крепкое кольцо/амулет ({total_res}% Res + {life} Life)."
 
-        # Кампанийное профильное оружие (пока персонаж ещё не в эндгейме)
+        # Кампанийное профильное оружие (в Акте 4+ порог выше — рынок 1 Ex перенасыщен)
         if not in_endgame and cls_low in {"daggers", "two hand swords", "bows", "quarterstaves"}:
+            act4_plus = char_stage in {"act_4", "act_5", "act_6", "campaign_late"}
+            mid_dps_floor = 195 if act4_plus else 155
             if item.total_dps and (
-                (20 <= ilvl <= 44 and item.total_dps >= 90)
-                or (45 <= ilvl <= 64 and item.total_dps >= 145)
+                (20 <= ilvl <= 44 and item.total_dps >= 95)
+                or (45 <= ilvl <= 64 and item.total_dps >= mid_dps_floor)
             ):
-                return True, f"QUICK_FLIP (кампания): бодрая пушка ({item.total_dps:.0f} DPS, ilvl {ilvl}) под продажу за пару Ex."
+                return True, f"QUICK_FLIP (кампания): сильная пушка ({item.total_dps:.0f} DPS, ilvl {ilvl}) под продажу."
 
         # Эндгейм-рабочая середина
         if in_endgame and ilvl >= 65 and high_tier_hits >= 2 and market_score >= 44:
